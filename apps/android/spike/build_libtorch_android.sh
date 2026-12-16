@@ -13,17 +13,13 @@
 # things whose operator versions move. Building the same 2.9 runtime iOS uses is what
 # makes the two clients bit-exact rather than approximately equal.
 #
-# HOST TOOLCHAIN: this does NOT use the NDK's own clang. Google ships the NDK toolchain
-# as linux-x86_64 only, so on an aarch64 build host those binaries run under qemu
-# emulation — correct but far too slow for a PyTorch build. The NDK *sysroot* is
-# host-agnostic, so android-env.sh points the host's clang at it instead. On an x86_64
-# host this is equally valid and costs nothing.
-#
 # The compile is the long part (tens of minutes to a few hours).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
+HOST_CC_OVERRIDE="${HOST_CC:-}"
+HOST_CXX_OVERRIDE="${HOST_CXX:-}"
 # shellcheck source=../android-env.sh
 . "$HERE/../android-env.sh"
 
@@ -36,6 +32,12 @@ case "$ABI" in
     x86_64)    TRIPLE=x86_64-linux-android;  BUILDDIR=build_android_x86_64 ;;
     *) echo "unsupported ABI '$ABI' (use arm64-v8a or x86_64)" >&2; exit 1 ;;
 esac
+if [ "$(uname -m)" = x86_64 ] && [ -z "$HOST_CC_OVERRIDE" ] && [ -z "$HOST_CXX_OVERRIDE" ]; then
+    NDK_FOR_BUILD="$ANDROID_NDK_HOME"
+    BUILDDIR="${BUILDDIR}_native"
+else
+    NDK_FOR_BUILD="$(ANDROID_NDK_SHIM="$ROOT/ndk-shim" android_cmake_ndk)"
+fi
 CLANG_TARGET="$(android_clang_target "$TRIPLE")"
 RUNTIME_ARCH="$(android_runtime_arch "$TRIPLE")"
 echo "==> target: $ABI ($CLANG_TARGET) → $BUILDDIR"
@@ -56,20 +58,15 @@ if [ -z "${PYTHON:-}" ] && [ -x "$REPO/.venv/bin/python" ]; then
     PYTHON="$REPO/.venv/bin/python"
 fi
 PY="${PYTHON:-$(command -v python3)}"
-"$PY" -c "import yaml, typing_extensions" 2>/dev/null || {
-    echo "the build's codegen needs pyyaml + typing_extensions on $PY" >&2
-    echo "  python3 -m venv $REPO/.venv && $REPO/.venv/bin/pip install pyyaml typing_extensions" >&2
+"$PY" -c "import yaml, typing_extensions, setuptools" 2>/dev/null || {
+    echo "the build's codegen needs pyyaml, typing_extensions, and setuptools 70.1 through 79.x on $PY" >&2
+    echo "  python3 -m venv \"$REPO/.venv\" && \"$REPO/.venv/bin/python\" -m pip install pyyaml typing_extensions 'setuptools>=70.1.0,<80.0'" >&2
     exit 1
 }
 NINJA="$(command -v ninja)"
 export CMAKE_POLICY_VERSION_MINIMUM=3.5   # cmake 4.x compat for old submodules
 
-# CMake's Android support will not honour a -DCMAKE_C_COMPILER override, and on a
-# non-x86_64 Linux host it cannot even find the NDK's unified sysroot. The shim NDK
-# solves both: CMake picks "the NDK's" compiler by its own rules, and that compiler is a
-# wrapper around the host's native clang. See android_cmake_ndk in android-env.sh.
-SHIM_NDK="$(ANDROID_NDK_SHIM="$ROOT/ndk-shim" android_cmake_ndk)"
-echo "==> shim NDK: $SHIM_NDK (host compiler: $HOST_CC)"
+echo "==> NDK: $NDK_FOR_BUILD"
 
 echo "==> cmake configure (Android $ABI / lite interpreter / CPU)"
 cmake -GNinja -S . -B "$BUILDDIR" \
@@ -77,7 +74,7 @@ cmake -GNinja -S . -B "$BUILDDIR" \
   -DCMAKE_SYSTEM_NAME=Android \
   -DCMAKE_SYSTEM_VERSION="$ANDROID_API" \
   -DCMAKE_ANDROID_ARCH_ABI="$ABI" \
-  -DCMAKE_ANDROID_NDK="$SHIM_NDK" \
+  -DCMAKE_ANDROID_NDK="$NDK_FOR_BUILD" \
   -DCMAKE_ANDROID_STL_TYPE=c++_static \
   -DCMAKE_BUILD_TYPE=Release \
   -DANDROID_ABI="$ABI" -DANDROID_PLATFORM="android-$ANDROID_API" \
