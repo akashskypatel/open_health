@@ -1,0 +1,9 @@
+[
+  {
+    "id": "md.thomas.openoura",
+    "url": "https://github.com/akashskypatel/open_health",
+    "author": "akashskypatel",
+    "name": "Open Oura",
+    "additionalSettings": "{\"includePrereleases\":false,\"fallbackToOlderReleases\":true,\"filterReleaseTitlesByRegEx\":\"^Open Health for Android \",\"apkFilterRegEx\":\"^open-health-android-full-.*-arm64-v8a[.]apk$\",\"versionExtractionRegEx\":\"[0-9]+[.][0-9]+[.][0-9]+$\"}"
+  }
+]
