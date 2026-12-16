@@ -31,10 +31,6 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
-        ndk {
-            // 64-bit only, matching the iOS arm64-only slice policy.
-            abiFilters += listOf("arm64-v8a", "x86_64")
-        }
     }
 
     // Mirrors the iOS split between build_run.sh (model-free) and build_run_torch.sh:
@@ -46,6 +42,10 @@ android {
             dimension = "models"
             applicationIdSuffix = ".lite"
             versionNameSuffix = "-lite"
+            ndk {
+                // 64-bit only, matching the iOS arm64-only slice policy.
+                abiFilters += listOf("arm64-v8a", "x86_64")
+            }
         }
         create("full") {
             dimension = "models"
