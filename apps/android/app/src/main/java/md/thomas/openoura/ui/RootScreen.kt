@@ -101,9 +101,8 @@ fun RootScreen(
             }
         }
 
-        s.digest?.takeIf { it.isNotBlank() }?.let { digest ->
-            item { Text(digest, fontFamily = Obs.prose, fontSize = 16.sp, color = colors.ink) }
-        }
+        // The one-line digest is gone (ticket 17): the recovery cards below say the same
+        // thing with structured data. The field stays in the model for other clients.
 
         val days = s.days
         days.firstOrNull()?.let { today ->
@@ -125,6 +124,20 @@ fun RootScreen(
 
         val regularity = SleepRegularity.rating(s.nights)
         item { SleepHealthCard(SleepHealth.overview(s.nights, regularity)) }
+
+        // Recovery trio (ticket 17), beside the debt/health cards: the two vital deltas
+        // against baseline, then the behavioural note over both. Each metric card omits
+        // itself when its Trend carries no latest value; the note omits when either
+        // delta is missing.
+        s.vitals.hrv.takeIf { it.latest != null }?.let { trend ->
+            item { VitalDeltaCard("hrv", trend, "ms", goodWhenPositive = true) }
+        }
+        s.vitals.rhr.takeIf { it.latest != null }?.let { trend ->
+            item { VitalDeltaCard("resting heart rate", trend, "bpm", goodWhenPositive = false) }
+        }
+        recoveryNote(s.vitals.hrv.deltaPct, s.vitals.rhr.deltaPct)?.let { note ->
+            item { RecoveryNoteCard(note) }
+        }
 
         s.illness?.let { illness ->
             item { IllnessCard(illness) }
