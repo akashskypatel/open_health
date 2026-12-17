@@ -22,7 +22,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import md.thomas.openoura.data.Cardio
 import md.thomas.openoura.data.Fitness
-import md.thomas.openoura.data.IdealBedtime
 import md.thomas.openoura.data.SleepHealth
 import md.thomas.openoura.data.SleepRegularity
 import md.thomas.openoura.data.IllnessResult
@@ -169,45 +168,9 @@ fun SleepDebtCard(debt: SleepDebtSummary, onOpen: () -> Unit, modifier: Modifier
     }
 }
 
-/**
- * Ideal bedtime + wind-down, derived from the wearer's own wake history and sleep need
- * ([IdealBedtime]) — a circadian-style heuristic, not a model. Sits above the sleep-debt
- * card: both answer "when should I be in bed tonight?".
- */
-@Composable
-fun IdealBedtimeCard(rec: IdealBedtime.Recommendation, modifier: Modifier = Modifier) {
-    val colors = Obs.colors
-    Column(
-        modifier.fillMaxWidth().obsCard(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        ObsTag("ideal bedtime")
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(
-                IdealBedtime.label(rec.bedtimeMin),
-                fontFamily = Obs.mono,
-                fontSize = 26.sp,
-                fontWeight = FontWeight.Medium,
-                color = colors.ink,
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                "start winding down at ${IdealBedtime.label(rec.windDownMin)}",
-                fontFamily = Obs.mono,
-                fontSize = 11.sp,
-                color = colors.ink2,
-            )
-        }
-        Text(
-            "From ${rec.nightsUsed} main ${if (rec.nightsUsed == 1) "night" else "nights"}: " +
-                "usual wake ${IdealBedtime.label(rec.wakeMin)}, need ${"%.1f".format(rec.needH)} h, " +
-                "plus a 15-minute falling-asleep allowance.",
-            fontFamily = Obs.prose,
-            fontSize = 12.sp,
-            color = colors.muted,
-        )
-    }
-}
+// IdealBedtimeCard lived here until redesign ticket 4: the home hero is now the arc dial
+// in BedtimeDial.kt (BedtimeHero), which carries the same wind-down and provenance copy.
+// Nothing else rendered the card, so it is gone rather than left unused.
 
 /**
  * Long-term sleep health — typical score, direction of travel and schedule consistency
