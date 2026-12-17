@@ -46,6 +46,8 @@ import md.thomas.openoura.data.NightRow
 import md.thomas.openoura.data.ScoreContributors
 import md.thomas.openoura.data.Sleep
 import md.thomas.openoura.data.SleepCoaching
+import md.thomas.openoura.data.SleepHealth
+import md.thomas.openoura.data.SleepRegularity
 import md.thomas.openoura.data.breathDotFractions
 import md.thomas.openoura.data.breathHeadline
 import md.thomas.openoura.data.Summary
@@ -559,6 +561,24 @@ fun SleepReport(s: Summary, night: NightRow, modifier: Modifier = Modifier) {
                 fontSize = 13.sp,
                 color = colors.muted,
             )
+        }
+
+        // Ticket 11: the capture's report-tail Sleep Health lead-in (1000029900/901) —
+        // serif headline + explainer, then the same teaser card home shows. The overview
+        // comes from the same shared pure functions home uses (SleepRegularity.rating →
+        // SleepHealth.overview); no duplicated math, and overview is never null so the
+        // card renders exactly like home's.
+        val regularity = remember(s) { SleepRegularity.rating(s.nights) }
+        val health = remember(s) { SleepHealth.overview(s.nights, regularity) }
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Sleep Health", style = ObsText.displaySerif, color = colors.ink)
+            Text(
+                "Take a look at Sleep Health to learn more about your long-term sleep " +
+                    "health and find ways to improve it.",
+                style = ObsText.body,
+                color = colors.ink2,
+            )
+            SleepHealthCard(health)
         }
     }
 }
