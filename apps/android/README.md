@@ -52,6 +52,27 @@ JAVA_HOME=/path/to/jdk21 ./gradlew :app:assembleFullDebug
 A `full` build without LibTorch still compiles and runs; `TorchBridge` reports the missing
 library as a model error instead of crashing, and the model-free panels keep working.
 
+## Fonts
+
+The Oura look bundles two OFL-licensed families as static TTFs in
+`app/src/main/res/font/` (resource names lowercase/underscore):
+
+| File | Family | Weight |
+| --- | --- | --- |
+| `inter_light.ttf` | Inter | Light 300 |
+| `inter_regular.ttf` | Inter | Regular 400 |
+| `inter_medium.ttf` | Inter | Medium 500 |
+| `inter_semibold.ttf` | Inter | SemiBold 600 |
+| `source_serif_4_regular.ttf` | Source Serif 4 | Regular 400 |
+| `source_serif_4_semibold.ttf` | Source Serif 4 | SemiBold 600 |
+
+Both are OFL 1.1 licensed (SIL Open Font License 1.1; license text available at
+`https://openfontlicense.org/` and in the `google/fonts` repo under `ofl/inter`
+and `ofl/sourceserif4`). Downloaded from Google Fonts
+(`fonts.googleapis.com/css2` -> `fonts.gstatic.com`), which serves the same
+files as the `google/fonts` repo. Oura ships licensed Freight Display + Sohne;
+these are free stand-ins chosen for closeness, not the originals.
+
 ## Tests
 
 ```bash

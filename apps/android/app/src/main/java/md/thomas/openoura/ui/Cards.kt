@@ -56,7 +56,7 @@ fun TodayCard(
     Column(modifier.fillMaxWidth().obsCard(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             ObsTag("today")
-            Text(day, fontFamily = Obs.mono, fontSize = 11.sp, color = colors.muted)
+            Text(day, fontFamily = Obs.ui, fontSize = 11.sp, color = colors.muted)
         }
 
         // ── night half ──
@@ -67,18 +67,18 @@ fun TodayCard(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                 Text(
                     night?.timeInBedLabel() ?: "—",
-                    fontFamily = Obs.mono,
+                    fontFamily = Obs.ui,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Medium,
                     color = colors.ink,
                 )
                 Spacer(Modifier.width(8.dp))
-                Text("in bed", fontFamily = Obs.mono, fontSize = 11.sp, color = colors.ink2)
+                Text("in bed", fontFamily = Obs.ui, fontSize = 11.sp, color = colors.ink2)
                 Spacer(Modifier.weight(1f))
                 if (night != null) {
                     Text(
                         "${night.start ?: "—"} → ${night.end ?: "—"}",
-                        fontFamily = Obs.mono,
+                        fontFamily = Obs.ui,
                         fontSize = 12.sp,
                         color = colors.ink2,
                     )
@@ -106,17 +106,17 @@ fun TodayCard(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                 Text(
                     fmtSteps(daily?.steps),
-                    fontFamily = Obs.mono,
+                    fontFamily = Obs.ui,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Medium,
                     color = colors.ink,
                 )
                 Spacer(Modifier.width(8.dp))
-                Text("steps", fontFamily = Obs.mono, fontSize = 11.sp, color = colors.ink2)
+                Text("steps", fontFamily = Obs.ui, fontSize = 11.sp, color = colors.ink2)
                 Spacer(Modifier.weight(1f))
                 Text(
                     "${fmt(daily?.activeKcal)} kcal",
-                    fontFamily = Obs.mono,
+                    fontFamily = Obs.ui,
                     fontSize = 12.sp,
                     color = colors.ink2,
                 )
@@ -138,7 +138,7 @@ fun SleepDebtCard(debt: SleepDebtSummary, onOpen: () -> Unit, modifier: Modifier
             ObsTag("sleep debt")
             Text(
                 "${debt.validDays}/${debt.windowDays} days",
-                fontFamily = Obs.mono,
+                fontFamily = Obs.ui,
                 fontSize = 10.sp,
                 color = colors.muted,
             )
@@ -146,7 +146,7 @@ fun SleepDebtCard(debt: SleepDebtSummary, onOpen: () -> Unit, modifier: Modifier
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
                 if (debt.valid) fmtMinutes(debt.debtMin) else "—",
-                fontFamily = Obs.mono,
+                fontFamily = Obs.ui,
                 fontSize = 26.sp,
                 fontWeight = FontWeight.Medium,
                 color = colors.debt(debt.state),
@@ -154,7 +154,7 @@ fun SleepDebtCard(debt: SleepDebtSummary, onOpen: () -> Unit, modifier: Modifier
             Spacer(Modifier.width(8.dp))
             Text(
                 "need ${"%.1f".format(debt.needH)} h",
-                fontFamily = Obs.mono,
+                fontFamily = Obs.ui,
                 fontSize = 11.sp,
                 color = colors.ink2,
             )
@@ -185,7 +185,7 @@ fun IdealBedtimeCard(rec: IdealBedtime.Recommendation, modifier: Modifier = Modi
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
                 IdealBedtime.label(rec.bedtimeMin),
-                fontFamily = Obs.mono,
+                fontFamily = Obs.ui,
                 fontSize = 26.sp,
                 fontWeight = FontWeight.Medium,
                 color = colors.ink,
@@ -193,7 +193,7 @@ fun IdealBedtimeCard(rec: IdealBedtime.Recommendation, modifier: Modifier = Modi
             Spacer(Modifier.width(8.dp))
             Text(
                 "start winding down at ${IdealBedtime.label(rec.windDownMin)}",
-                fontFamily = Obs.mono,
+                fontFamily = Obs.ui,
                 fontSize = 11.sp,
                 color = colors.ink2,
             )
@@ -226,7 +226,7 @@ fun SleepHealthCard(health: SleepHealth.Overview, modifier: Modifier = Modifier)
             health.band?.let { band ->
                 Text(
                     band.uppercase(),
-                    fontFamily = Obs.mono,
+                    fontFamily = Obs.ui,
                     fontSize = 10.sp,
                     letterSpacing = 1.2.sp,
                     color = when (band) {
@@ -250,7 +250,7 @@ fun SleepHealthCard(health: SleepHealth.Overview, modifier: Modifier = Modifier)
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
                     "${health.typicalScore}",
-                    fontFamily = Obs.mono,
+                    fontFamily = Obs.ui,
                     fontSize = 26.sp,
                     fontWeight = FontWeight.Medium,
                     color = colors.ink,
@@ -258,7 +258,7 @@ fun SleepHealthCard(health: SleepHealth.Overview, modifier: Modifier = Modifier)
                 Spacer(Modifier.width(8.dp))
                 Text(
                     "typical score over ${health.windowDays} days",
-                    fontFamily = Obs.mono,
+                    fontFamily = Obs.ui,
                     fontSize = 11.sp,
                     color = colors.ink2,
                 )
@@ -311,13 +311,13 @@ fun IllnessCard(illness: IllnessResult, modifier: Modifier = Modifier) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(
                         biomarkerName(b.type),
-                        fontFamily = Obs.mono,
+                        fontFamily = Obs.ui,
                         fontSize = 11.sp,
                         color = colors.ink2,
                     )
                     Text(
                         "%.1f".format(b.value) + (b.reason?.let { " · ${it.lowercase()}" } ?: ""),
-                        fontFamily = Obs.mono,
+                        fontFamily = Obs.ui,
                         fontSize = 11.sp,
                         color = if (b.indicatesSymptoms) colors.bad else colors.ink2,
                     )

@@ -15,15 +15,18 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import md.thomas.openoura.R
 
-// thomas.md Quiet Ink: warm paper, serif titles, sans UI, mono numbers.
+// thomas.md Quiet Ink: warm paper, serif titles, sans UI. Oura look: Inter + Source Serif 4, no monospace.
 // Color is semantic, not decorative: gray when nothing is going on, green when
 // something is genuinely good, orange/red when there is a problem.
 //
@@ -115,14 +118,83 @@ object Obs {
     val colors: ObsColors
         @Composable @ReadOnlyComposable get() = LocalObsColors.current
 
-    // iOS uses New York (system serif) and SF Mono. Android has neither, so we take
-    // the platform's closest equivalents rather than shipping lookalike webfonts.
-    val serif = FontFamily.Serif
-    val mono = FontFamily.Monospace
-    val prose = FontFamily.SansSerif
+    // Oura look: Inter (sans) + Source Serif 4 (serif), bundled as static TTFs in
+    // res/font (OFL-licensed; see apps/android/README.md for provenance). The platform
+    // serif/sans pairing is retired. `prose` stays as the sans-UI alias.
+    val serif = FontFamily(
+        Font(R.font.source_serif_4_regular, weight = FontWeight.Normal),
+        Font(R.font.source_serif_4_semibold, weight = FontWeight.SemiBold),
+    )
+    val ui = FontFamily(
+        Font(R.font.inter_light, weight = FontWeight.Light),
+        Font(R.font.inter_regular, weight = FontWeight.Normal),
+        Font(R.font.inter_medium, weight = FontWeight.Medium),
+        Font(R.font.inter_semibold, weight = FontWeight.SemiBold),
+    )
+    val prose = ui
+
+    /** Deprecated alias for the retired monospace family - kept so files outside this
+     *  ticket's ownership (Screens/RootScreen/Polysomnograph/SyncScreen) still compile.
+     *  Nothing renders monospace; callers should use Obs.ui. */
+    @Deprecated("monospace is retired; use Obs.ui", ReplaceWith("Obs.ui"))
+    val mono = ui
 
     val cardRadius = 10.dp
     val cardPadding = 18.dp
+}
+
+/** The Oura type scale (design spec section 2). Color-free: call sites apply color,
+ *  so the palette ticket owns colors. Sizes are Inter/Source Serif 4 static TTFs. */
+object ObsText {
+    /** Score numeral: Inter Light ~64sp. */
+    val scoreNumber = TextStyle(
+        fontFamily = Obs.ui,
+        fontWeight = FontWeight.Light,
+        fontSize = 64.sp,
+        lineHeight = 64.sp,
+    )
+
+    /** Band word beside the score: 15sp SemiBold, uppercase, +0.12em tracking. */
+    val scoreBand = TextStyle(
+        fontFamily = Obs.ui,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 15.sp,
+        letterSpacing = 1.8.sp,
+    )
+
+    /** 11sp SemiBold uppercase, +0.14em tracking - tile labels / eyebrows. */
+    val eyebrow = TextStyle(
+        fontFamily = Obs.ui,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 11.sp,
+        letterSpacing = 1.54.sp,
+    )
+
+    /** Narrative headline: Source Serif 4 ~26sp Regular. */
+    val displaySerif = TextStyle(
+        fontFamily = Obs.serif,
+        fontWeight = FontWeight.Normal,
+        fontSize = 26.sp,
+        lineHeight = 34.sp,
+    )
+
+    /** Inter ~15.5sp, line-height ~1.45. */
+    val body = TextStyle(
+        fontFamily = Obs.ui,
+        fontWeight = FontWeight.Normal,
+        fontSize = 15.5.sp,
+        lineHeight = 22.5.sp,
+    )
+
+    /** Metric tile value: 19sp Regular. */
+    val tileValue = TextStyle(
+        fontFamily = Obs.ui,
+        fontWeight = FontWeight.Normal,
+        fontSize = 19.sp,
+    )
+
+    /** Tile label: same as eyebrow. */
+    val tileLabel = eyebrow
 }
 
 @Composable
