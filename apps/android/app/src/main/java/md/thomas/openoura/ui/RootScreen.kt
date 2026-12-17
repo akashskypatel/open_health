@@ -41,10 +41,7 @@ import kotlin.math.roundToInt
 @Composable
 fun RootScreen(
     vm: SummaryViewModel,
-    syncBusy: Boolean,
-    recentlySynced: Boolean,
-    onOpenSync: () -> Unit,
-    onOpenProfile: () -> Unit,
+    onOpenDrawer: () -> Unit,
     onOpenDay: (String, Boolean) -> Unit,
     onOpenAllDays: () -> Unit,
     onOpenSleepDebt: () -> Unit,
@@ -69,10 +66,7 @@ fun RootScreen(
                 Header(
                     loading = vm.loading,
                     progress = vm.modelProgress,
-                    syncBusy = syncBusy,
-                    recentlySynced = recentlySynced,
-                    onOpenSync = onOpenSync,
-                    onOpenProfile = onOpenProfile,
+                    onOpenDrawer = onOpenDrawer,
                 )
             }
 
@@ -244,14 +238,21 @@ private fun ScoreCircles(s: Summary, modifier: Modifier = Modifier) {
 private fun Header(
     loading: Boolean,
     progress: String?,
-    syncBusy: Boolean,
-    recentlySynced: Boolean,
-    onOpenSync: () -> Unit,
-    onOpenProfile: () -> Unit,
+    onOpenDrawer: () -> Unit,
 ) {
     val colors = Obs.colors
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            // Hamburger top-left of the title block (capture Screenshot_20261216-194335):
+            // opens the left drawer (ticket 13). The old profile/sync text links and the
+            // status light moved into the drawer (Drawer.kt).
+            Box(
+                Modifier.size(44.dp).clickable(onClick = onOpenDrawer),
+                contentAlignment = Alignment.Center,
+            ) {
+                HamburgerGlyph(Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(6.dp))
             Text(
                 "Open Oura",
                 fontFamily = Obs.serif,
@@ -261,34 +262,6 @@ private fun Header(
             )
             Spacer(Modifier.width(10.dp))
             ObsTag("beta")
-            Spacer(Modifier.weight(1f))
-            Text(
-                "profile",
-                modifier = Modifier.clickable(onClick = onOpenProfile),
-                fontFamily = Obs.ui,
-                fontSize = 12.sp,
-                color = colors.ink2,
-            )
-            Spacer(Modifier.width(14.dp))
-            Row(
-                modifier = Modifier.clickable(onClick = onOpenSync),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // The status light from iOS's SyncIndicatorButton: ink while busy, green
-                // when a sync landed recently, otherwise a quiet outline.
-                Box(
-                    Modifier.size(8.dp).background(
-                        when {
-                            syncBusy -> colors.ink
-                            recentlySynced -> colors.good
-                            else -> colors.rule
-                        },
-                        CircleShape,
-                    )
-                )
-                Spacer(Modifier.width(6.dp))
-                Text("sync", fontFamily = Obs.ui, fontSize = 12.sp, color = colors.ink2)
-            }
         }
         val note = progress ?: if (loading) "reading ring data…" else null
         if (note != null) {
