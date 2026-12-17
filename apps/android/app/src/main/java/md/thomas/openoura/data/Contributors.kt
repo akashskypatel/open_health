@@ -73,6 +73,13 @@ object ScoreContributors {
     const val GOOD_SCORE = 70
 
     /**
+     * The caption line under a contributor row, or null when it would just repeat the
+     * row's value — the awakenings component's caption IS its value, so the row used to
+     * print "24" twice (redesign 10 polish). Pure — unit-tested.
+     */
+    fun displayCaption(c: Contributor): String? = if (c.caption == c.value) null else c.caption
+
+    /**
      * The night's weak point for the contributors rows: the lowest-scoring component when
      * it sits below [GOOD_SCORE]. The report renders that row's value as "Pay attention"
      * with a coral value and bar fill, the way the capture flags one weak contributor.

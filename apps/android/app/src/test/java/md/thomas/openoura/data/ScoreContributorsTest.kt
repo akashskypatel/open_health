@@ -125,6 +125,18 @@ class ScoreContributorsTest {
     }
 
     @Test
+    fun `caption is suppressed when it repeats the row value`() {
+        // The awakenings component's caption IS its value — the row must not print it twice.
+        val dup = Contributor("awakenings", "Awakenings", 24, 0.1, 2.4, "24", "24")
+        assertNull(ScoreContributors.displayCaption(dup))
+        val distinct = Contributor(
+            "duration", "Total sleep", 56, 0.4, 22.4,
+            "6.7 h vs 7–9 h recommended", "6 h 42 min",
+        )
+        assertEquals("6.7 h vs 7–9 h recommended", ScoreContributors.displayCaption(distinct))
+    }
+
+    @Test
     fun `missing detail degrades the row value to a placeholder`() {
         val night = SummaryJson.decodeFromString<Summary>(
             """{"nights":[{"sleep_score":{"score":50.0,

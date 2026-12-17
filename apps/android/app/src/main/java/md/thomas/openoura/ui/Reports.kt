@@ -387,10 +387,13 @@ fun SleepReport(s: Summary, night: NightRow, modifier: Modifier = Modifier) {
                         }
                         // Caption stays visible (documented deviation: the capture hides
                         // it behind the chevron); it keeps the transparent-scoring ethos.
-                        Text(
-                            c.caption,
-                            fontFamily = Obs.ui, fontSize = 11.sp, color = colors.muted,
-                        )
+                        // Suppressed when it would just repeat the row's value (polish 10).
+                        ScoreContributors.displayCaption(c)?.let { caption ->
+                            Text(
+                                caption,
+                                fontFamily = Obs.ui, fontSize = 11.sp, color = colors.muted,
+                            )
+                        }
                     }
                 }
                 night.sleepScore?.basis?.let {
