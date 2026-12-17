@@ -445,17 +445,33 @@ fun IllnessCard(illness: IllnessResult, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * Whether the cardiovascular card would hold anything besides its header (ticket 18):
+ * vascular age (with its vs-your-age companion), pulse-wave velocity, segments, or
+ * vo₂max. The caller omits the whole card when this is false — an empty card is exactly
+ * what the trim is getting rid of. Pure — unit-tested.
+ */
+internal fun cardioHasContent(cardio: Cardio?, fitness: Fitness?): Boolean =
+    cardio?.vascularAge != null ||
+        cardio?.pwvMs != null ||
+        cardio?.segments != null ||
+        fitness?.vo2max != null
+
+/**
+ * The cardiovascular readout: only the stats that exist (ticket 18 dropped the
+ * "needs the on-device model build" note, and Home hides the card entirely when nothing
+ * would remain under the header). Vascular age carries its vs-your-age companion when a
+ * chronological age exists to compare against.
+ */
 @Composable
 fun CardioCard(cardio: Cardio?, fitness: Fitness?, modifier: Modifier = Modifier) {
     val colors = Obs.colors
     Column(modifier.fillMaxWidth().obsCard(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Rule("cardiovascular")
-        if (cardio?.vascularAge == null) {
-            EmptyNote("Cardiovascular age needs the on-device model build.")
-        } else {
-            val delta = cardio.chronologicalAge?.let { cardio.vascularAge!! - it }
-            ObsStat("vascular age", "%.1f".format(cardio.vascularAge), accent = colors.ink)
-            if (delta != null) {
+        cardio?.vascularAge?.let { age ->
+            ObsStat("vascular age", "%.1f".format(age), accent = colors.ink)
+            cardio.chronologicalAge?.let { chrono ->
+                val delta = age - chrono
                 val years = "%.1f".format(abs(delta))
                 ObsStat(
                     "vs your age",
@@ -463,9 +479,9 @@ fun CardioCard(cardio: Cardio?, fitness: Fitness?, modifier: Modifier = Modifier
                     accent = if (delta <= 0) colors.good else colors.bad,
                 )
             }
-            cardio.pwvMs?.let { ObsStat("pulse-wave velocity", "%.1f m/s".format(it)) }
-            cardio.segments?.let { ObsStat("segments analysed", "$it") }
         }
+        cardio?.pwvMs?.let { ObsStat("pulse-wave velocity", "%.1f m/s".format(it)) }
+        cardio?.segments?.let { ObsStat("segments analysed", "$it") }
         fitness?.vo2max?.let { ObsStat("vo₂max", "%.1f".format(it)) }
     }
 }
