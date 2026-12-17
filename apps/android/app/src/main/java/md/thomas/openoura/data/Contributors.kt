@@ -3,6 +3,8 @@ package md.thomas.openoura.data
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import kotlin.math.round
+import kotlin.math.roundToInt
 
 /**
  * Presentation layer for the transparent sleep score. [sleep_score::score_night] already
@@ -19,6 +21,8 @@ data class Contributor(
     val weight: Double,
     val contribution: Double,
     val caption: String,
+    /** Oura-format measurement value for the row's right side ("8 h 1 min", "75%"). */
+    val value: String = "—",
 )
 
 object ScoreContributors {
@@ -46,6 +50,7 @@ object ScoreContributors {
                     weight = w,
                     contribution = s * w,
                     caption = caption(c),
+                    value = value(c),
                 )
             }
             .sortedByDescending { it.contribution }
@@ -61,6 +66,51 @@ object ScoreContributors {
         score >= 70 -> "Good"
         score >= 50 -> "Fair"
         else -> "Poor"
+    }
+
+    /** The [qualityLabel] boundary between "Good" and "Fair": below it a component is
+     *  the night's weak point and its row flags it (redesign ticket 6). */
+    const val GOOD_SCORE = 70
+
+    /**
+     * The night's weak point for the contributors rows: the lowest-scoring component when
+     * it sits below [GOOD_SCORE]. The report renders that row's value as "Pay attention"
+     * with a coral value and bar fill, the way the capture flags one weak contributor.
+     * Pure — unit-tested.
+     */
+    fun attentionKey(contributors: List<Contributor>): String? {
+        val weakest = contributors.minByOrNull { it.score } ?: return null
+        return if (weakest.score < GOOD_SCORE) weakest.key else null
+    }
+
+    /** "8 h 1 min" / "55 min" — decimal hours in the capture's duration style. */
+    fun formatHM(hours: Double?): String {
+        if (hours == null || !hours.isFinite() || hours < 0) return "—"
+        val total = round(hours * 60).toInt()
+        return if (total >= 60) "${total / 60} h ${total % 60} min" else "$total min"
+    }
+
+    /** The row's right-side value: the component's measurement in Oura format strings. */
+    private fun value(c: ScoreComponent): String = when (c.key) {
+        "duration" -> c.detail?.num("value_h")?.let(::formatHM) ?: "—"
+        "efficiency" -> c.detail?.num("value_pct")?.let { "${it.roundToInt()}%" } ?: "—"
+        "onset_latency", "waso" -> c.detail?.num("value_min")?.let { "${it.roundToInt()} min" } ?: "—"
+        "awakenings" -> c.detail?.num("value")?.let { "${it.toInt()}" } ?: "—"
+        "architecture" -> buildString {
+            c.detail?.num("deep_pct")?.let { append("deep ${it.toInt()}%") }
+            c.detail?.num("rem_pct")?.let {
+                if (isNotEmpty()) append(" · ")
+                append("rem ${it.toInt()}%")
+            }
+        }.ifEmpty { "—" }
+        "physiology" -> buildString {
+            c.detail?.num("rhr_z")?.let { append("rhr z ${signed(it)}") }
+            c.detail?.num("hrv_z")?.let {
+                if (isNotEmpty()) append(" · ")
+                append("hrv z ${signed(it)}")
+            }
+        }.ifEmpty { "—" }
+        else -> "—"
     }
 
     private fun kotlinx.serialization.json.JsonObject?.num(key: String): Double? =

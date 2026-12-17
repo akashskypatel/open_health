@@ -84,4 +84,52 @@ class ScoreContributorsTest {
         assertEquals("Poor", ScoreContributors.qualityLabel(49))
         assertEquals("Fair", ScoreContributors.qualityLabel(67))
     }
+
+    // ── ticket 6: attention band + Oura-format row values ────────────────────
+
+    @Test
+    fun `attention key flags the lowest-scoring component below the good band`() {
+        val cs = ScoreContributors.of(seed.sleepScore)
+        // waso scores 35 — the weakest component, below GOOD_SCORE (70).
+        assertEquals("waso", ScoreContributors.attentionKey(cs))
+    }
+
+    @Test
+    fun `attention key is null when every component is good or the list is empty`() {
+        val good = listOf(
+            Contributor("a", "A", 70, 0.5, 35.0, "—"),
+            Contributor("b", "B", 90, 0.5, 45.0, "—"),
+        )
+        assertNull(ScoreContributors.attentionKey(good))
+        assertNull(ScoreContributors.attentionKey(emptyList()))
+    }
+
+    @Test
+    fun `row values are Oura-format measurement strings`() {
+        val byKey = ScoreContributors.of(seed.sleepScore).associateBy { it.key }
+        assertEquals("6 h 42 min", byKey.getValue("duration").value)
+        assertEquals("76%", byKey.getValue("efficiency").value)
+        assertEquals("9 min", byKey.getValue("onset_latency").value)
+        assertEquals("127 min", byKey.getValue("waso").value)
+        assertEquals("deep 10% · rem 17%", byKey.getValue("architecture").value)
+        assertEquals("rhr z +0.4 · hrv z -0.2", byKey.getValue("physiology").value)
+    }
+
+    @Test
+    fun `formatHM reads like the capture and degrades honestly`() {
+        assertEquals("8 h 1 min", ScoreContributors.formatHM(8.016))
+        assertEquals("54 min", ScoreContributors.formatHM(0.9))
+        assertEquals("0 min", ScoreContributors.formatHM(0.0))
+        assertEquals("—", ScoreContributors.formatHM(null))
+        assertEquals("—", ScoreContributors.formatHM(-1.0))
+    }
+
+    @Test
+    fun `missing detail degrades the row value to a placeholder`() {
+        val night = SummaryJson.decodeFromString<Summary>(
+            """{"nights":[{"sleep_score":{"score":50.0,
+                "components":[{"key":"duration","score":50.0,"weight":1.0}]}}]}"""
+        ).nights.single()
+        assertEquals("—", ScoreContributors.of(night.sleepScore).single().value)
+    }
 }
