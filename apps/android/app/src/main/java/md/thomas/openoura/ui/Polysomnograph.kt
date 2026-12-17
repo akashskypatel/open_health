@@ -2,6 +2,7 @@ package md.thomas.openoura.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,7 +11,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.material3.Text
@@ -23,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -49,7 +53,8 @@ import kotlin.math.roundToInt
 private val GUTTER_W = 76.dp
 private val HYP_H = 84.dp
 private val LANE_H = 44.dp
-private val AXIS_H = 18.dp
+// 8dp of tick marks + the 12-hour label row under them (capture 1000029898).
+private val AXIS_H = 26.dp
 
 private class SignalLane(val v: List<Double>, val color: Color, val dp: Int, val span: List<Double>)
 private class Lane(val label: String, val unit: String, val signal: SignalLane?, val stages: List<Int>?)
@@ -143,13 +148,15 @@ private fun LaneRow(lane: Lane, cursorF: Float?) {
     val h = if (lane.stages != null) HYP_H else LANE_H
     Row(Modifier.fillMaxWidth().height(h)) {
         Column(Modifier.width(GUTTER_W)) {
-            Text(lane.label, fontFamily = Obs.mono, fontSize = 10.sp, color = colors.ink2)
+            // Quiet gutter: the capture's lane labels sit back from the plot, so the
+            // label drops to muted and the value to secondary ink.
+            Text(lane.label, fontFamily = Obs.mono, fontSize = 10.sp, color = colors.muted)
             Text(
                 gutterValue(lane, cursorF),
                 fontFamily = Obs.mono,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
-                color = colors.ink,
+                color = colors.ink2,
             )
         }
         Box(Modifier.weight(1f).height(h)) {
@@ -161,39 +168,52 @@ private fun LaneRow(lane: Lane, cursorF: Float?) {
     }
 }
 
+/** Tick marks plus the capture's 12-hour label row ("10:10 PM … 8:46 AM") in label gray. */
 @Composable
 private fun AxisRow(win: NightWindow) {
     val colors = Obs.colors
-    Row(Modifier.fillMaxWidth().height(AXIS_H)) {
-        Box(Modifier.width(GUTTER_W))
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            val ticks = hourTicks(win)
-            Canvas(Modifier.fillMaxSize()) {
-                for (t in ticks) {
-                    val x = size.width * ((t - win.a).toFloat() / win.span)
-                    drawLine(
-                        colors.rule.copy(alpha = 0.5f),
-                        Offset(x, 0f),
-                        Offset(x, size.height * 0.4f),
-                        strokeWidth = 0.5f,
-                    )
+    Column(Modifier.fillMaxWidth().height(AXIS_H)) {
+        Row(Modifier.fillMaxWidth().height(8.dp)) {
+            Box(Modifier.width(GUTTER_W))
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                val ticks = hourTicks(win)
+                Canvas(Modifier.fillMaxSize()) {
+                    for (t in ticks) {
+                        val x = size.width * ((t - win.a).toFloat() / win.span)
+                        drawLine(
+                            colors.rule.copy(alpha = 0.5f),
+                            Offset(x, 0f),
+                            Offset(x, size.height),
+                            strokeWidth = 0.5f,
+                        )
+                    }
                 }
             }
+        }
+        Row(Modifier.fillMaxWidth().weight(1f)) {
+            Box(Modifier.width(GUTTER_W))
+            TimeAxis(axisLabels(win.a, win.b), Modifier.weight(1f))
         }
     }
 }
 
-/** Stepped clinical hypnogram: y = stage level (Awake top → Deep bottom), coloured runs. */
+/**
+ * Stepped clinical hypnogram: y = stage level (Awake top → Deep bottom), each run filled
+ * as a block inside its stage band — the capture's blocky read — with a thin vertical
+ * connector so transitions still step. Unclassified epochs (code outside 1..4) leave the
+ * band empty and break the connector, so gaps read as breaks, not fill.
+ */
 @Composable
 private fun HypnoCanvas(stages: List<Int>, colors: ObsColors) {
     Canvas(Modifier.fillMaxSize()) {
         val n = stages.size
         if (n <= 1) return@Canvas
-        val padT = 8f
-        val plotH = size.height - 16f
+        val padT = size.height * 0.08f
+        val plotH = size.height - 2 * padT
         fun lvl(c: Int) = when (c) { 1 -> 3f; 2 -> 2f; 3 -> 1f; else -> 0f }
         fun yOf(l: Float) = padT + l / 3f * plotH
         fun xOf(i: Int) = size.width * i / (n - 1).toFloat()
+        val bandH = plotH / 3f
 
         for (l in 0..3) {
             val y = yOf(l.toFloat())
@@ -201,7 +221,7 @@ private fun HypnoCanvas(stages: List<Int>, colors: ObsColors) {
         }
 
         var i = 0
-        var prev: Float? = null
+        var prev: Pair<Float, Color>? = null
         while (i < n) {
             val code = stages[i]
             var j = i
@@ -214,12 +234,33 @@ private fun HypnoCanvas(stages: List<Int>, colors: ObsColors) {
             val x1 = xOf(i)
             val x2 = xOf(min(j, n - 1))
             val y = yOf(lvl(code))
-            prev?.let { p ->
-                drawLine(colors.rule.copy(alpha = 0.6f), Offset(x1, p), Offset(x1, y), strokeWidth = 0.8f)
+            val c = colors.stage(code)
+            prev?.let { (py, pc) ->
+                drawLine(pc.copy(alpha = 0.85f), Offset(x1, py), Offset(x1, y), strokeWidth = 1f)
             }
-            drawLine(colors.stage(code), Offset(x1, y), Offset(x2, y), strokeWidth = 2.2f)
-            prev = y
+            val top = (y - bandH * 0.45f).coerceAtLeast(0f)
+            val bottom = (y + bandH * 0.45f).coerceAtMost(size.height)
+            drawRect(c.copy(alpha = 0.92f), topLeft = Offset(x1, top), size = Size(x2 - x1 + 0.5f, bottom - top))
+            prev = y to c
             i = j
+        }
+    }
+}
+
+/**
+ * The capture's hypnogram legend: dot + label, Awake → Deep sleep, dots in the stage
+ * tokens (after ticket 1 those are the blues family plus warm-white awake). Public so the
+ * sleep report can drop its private bar-style legend; the report owns placement.
+ */
+@Composable
+fun SleepStageLegend(modifier: Modifier = Modifier) {
+    val colors = Obs.colors
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        for ((code, name) in listOf(4 to "Awake", 3 to "REM", 2 to "Light", 1 to "Deep sleep")) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Box(Modifier.size(7.dp).background(colors.stage(code), CircleShape))
+                Text(name, fontFamily = Obs.prose, fontSize = 11.sp, color = colors.muted)
+            }
         }
     }
 }
