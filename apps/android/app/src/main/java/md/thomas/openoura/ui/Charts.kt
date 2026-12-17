@@ -518,12 +518,12 @@ fun SignalChart(
                 Text(
                     formatPin(stats.max),
                     modifier = Modifier.align(Alignment.TopEnd).then(pinStyle),
-                    fontFamily = Obs.mono, fontSize = 9.sp, color = colors.muted,
+                    fontFamily = Obs.prose, fontSize = 9.sp, color = colors.muted,
                 )
                 Text(
                     formatPin(stats.min),
                     modifier = Modifier.align(Alignment.BottomEnd).then(pinStyle),
-                    fontFamily = Obs.mono, fontSize = 9.sp, color = colors.muted,
+                    fontFamily = Obs.prose, fontSize = 9.sp, color = colors.muted,
                 )
                 Text(
                     formatPin(stats.mean),
@@ -531,7 +531,7 @@ fun SignalChart(
                         .offset {
                             IntOffset(0, (meanLabelYFrac(stats) * plotH).roundToInt().coerceIn(0, plotH.roundToInt()))
                         },
-                    fontFamily = Obs.mono, fontSize = 9.sp, color = colors.muted,
+                    fontFamily = Obs.prose, fontSize = 9.sp, color = colors.muted,
                 )
             }
         }
@@ -622,7 +622,7 @@ internal fun TimeAxis(labels: List<AxisLabel>, modifier: Modifier = Modifier) {
             if (i > 0) Spacer(Modifier.weight((l.minute - labels[i - 1].minute).toFloat() / 2f))
             Text(
                 if (l.edge) formatClock12(l.minute) else formatHourTick12(l.minute),
-                fontFamily = Obs.mono, fontSize = 9.sp, color = colors.muted,
+                fontFamily = Obs.prose, fontSize = 9.sp, color = colors.muted,
                 fontWeight = FontWeight.Normal,
             )
             if (i < labels.size - 1) Spacer(Modifier.weight((labels[i + 1].minute - l.minute).toFloat() / 2f))

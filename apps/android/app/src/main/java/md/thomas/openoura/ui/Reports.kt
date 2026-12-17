@@ -176,16 +176,7 @@ fun SleepReport(s: Summary, night: NightRow, modifier: Modifier = Modifier) {
         )
         if (stages != null) {
             Rule("sleep stages")
-            StageBar(night.deepPct, night.lightPct, night.remPct, night.wakePct)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                fun stageText(seconds: Int?, percent: Double?): String {
-                    val duration = seconds?.let(::durationLabel) ?: return pct(percent)
-                    return if (percent == null) duration else "$duration  ·  ${pct(percent)}"
-                }
-                ObsStat("REM", stageText(times?.rem, night.remPct), colors.stage(3))
-                ObsStat("Light", stageText(times?.light, night.lightPct), colors.stage(2))
-                ObsStat("Deep", stageText(times?.deep, night.deepPct), colors.stage(1))
-                ObsStat("Awake", stageText(times?.awake, night.wakePct), colors.stage(4))
                 if (times != null && times.unclassified > 0) {
                     ObsStat("Unclassified", durationLabel(times.unclassified))
                 }
@@ -200,10 +191,39 @@ fun SleepReport(s: Summary, night: NightRow, modifier: Modifier = Modifier) {
             )
             Rule("overnight signals")
             Polysomnograph(night)
-            StageLegend()
+            SleepStageLegend()
+            night.series?.motion?.takeIf { it.size > 1 }?.let { motion ->
+                Spacer(Modifier.height(10.dp))
+                MovementRidge(motion, height = 40.dp)
+            }
+            Spacer(Modifier.height(10.dp))
+            StageSummaryBars(stageSummaryRows(times, night.deepPct, night.lightPct, night.remPct, night.wakePct))
         } else {
             EmptyNote("Sleep staging needs more overnight heartbeat, motion and temperature data.")
             night.series?.let { if (it.hr.size > 1) Polysomnograph(night) }
+        }
+
+        // Ticket 8: the captures' standalone HR/HRV curves (dashed mean baseline,
+        // min/max pins, 12h axis). Sample x positions spread evenly across the night
+        // window, exactly like the polysomnograph lanes; gap windows break the line
+        // once a gap source exists (none recorded yet, hence the honest pill copy).
+        night.series?.let { ser ->
+            val win = remember(night) { nightWindow(night) }
+            fun seriesFor(values: List<Double>) = SignalSeries(
+                values.mapIndexed { i, v ->
+                    SignalPoint((win.a + win.span * i / (values.size - 1)).toDouble(), v)
+                },
+            )
+            if (ser.hr.size > 1) {
+                Rule("heart rate")
+                GapExplanationPill(emptyList())
+                SignalChart(seriesFor(ser.hr), height = 110.dp)
+            }
+            if (ser.hrv.size > 1) {
+                Rule("hrv")
+                GapExplanationPill(emptyList())
+                SignalChart(seriesFor(ser.hrv), height = 110.dp)
+            }
         }
 
         val contributors = remember(night) { ScoreContributors.of(night.sleepScore) }
@@ -328,19 +348,6 @@ fun SleepReport(s: Summary, night: NightRow, modifier: Modifier = Modifier) {
                 fontSize = 13.sp,
                 color = colors.muted,
             )
-        }
-    }
-}
-
-@Composable
-private fun StageLegend() {
-    val colors = Obs.colors
-    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        for ((code, name) in listOf(1 to "deep", 2 to "light", 3 to "rem", 4 to "awake")) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Box(Modifier.width(10.dp).height(3.dp).background(colors.stage(code)))
-                Text(name, fontFamily = Obs.mono, fontSize = 10.sp, color = colors.ink2)
-            }
         }
     }
 }

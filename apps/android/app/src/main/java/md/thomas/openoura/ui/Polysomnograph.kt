@@ -132,7 +132,7 @@ fun Polysomnograph(night: NightRow, modifier: Modifier = Modifier) {
                         }
                         .background(colors.ink, RoundedCornerShape(4.dp))
                         .padding(horizontal = 5.dp, vertical = 1.dp),
-                    fontFamily = Obs.mono,
+                    fontFamily = Obs.prose,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Medium,
                     color = colors.paper,
@@ -150,10 +150,10 @@ private fun LaneRow(lane: Lane, cursorF: Float?) {
         Column(Modifier.width(GUTTER_W)) {
             // Quiet gutter: the capture's lane labels sit back from the plot, so the
             // label drops to muted and the value to secondary ink.
-            Text(lane.label, fontFamily = Obs.mono, fontSize = 10.sp, color = colors.muted)
+            Text(lane.label, fontFamily = Obs.prose, fontSize = 10.sp, color = colors.muted)
             Text(
                 gutterValue(lane, cursorF),
-                fontFamily = Obs.mono,
+                fontFamily = Obs.prose,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 color = colors.ink2,
