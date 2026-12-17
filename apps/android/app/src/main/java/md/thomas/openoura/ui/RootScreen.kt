@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import md.thomas.openoura.BuildConfig
 import md.thomas.openoura.data.IdealBedtime
 import md.thomas.openoura.data.SleepHealth
 import md.thomas.openoura.data.SleepRegularity
@@ -166,6 +167,9 @@ fun RootScreen(
                     Rule("device & data health")
                     ObsStat("serial", device.serial ?: "—")
                     ObsStat("firmware", device.firmware ?: "—")
+                    // The one place the home page states which build is running; same
+                    // source as the drawer's bottom line (ticket 15).
+                    ObsStat("version", BuildConfig.VERSION_NAME)
                     ObsStat(
                         "battery",
                         device.batteryPct?.let { "$it%" } ?: "—",
