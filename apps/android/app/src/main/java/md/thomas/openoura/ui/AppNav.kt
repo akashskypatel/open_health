@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
@@ -14,7 +15,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -38,6 +41,7 @@ sealed interface Route {
     data object Sync : Route
     data object Profile : Route
     data object SleepDebt : Route
+    data object Readiness : Route
     data class Vital(val kind: VitalKind) : Route
 }
 
@@ -77,7 +81,10 @@ fun AppNav(vm: SummaryViewModel, ring: RingSync, modifier: Modifier = Modifier) 
     // destination must keep its controls out from under the system bars — a header drawn
     // there is not merely ugly, it is untappable, because the system consumes the touch.
     // Applying it once here covers destinations that take no modifier of their own.
-    val base = Modifier.fillMaxSize()
+    // The nav pill (ticket 3) floats over the same edge, so primary destinations also
+    // give their scroll content a bottom clearance band (utility screens take all of it).
+    val showPill = pillVisible(route)
+    val base = Modifier.fillMaxSize().let { if (showPill) it.padding(bottom = 96.dp) else it }
 
     Box(
         modifier
@@ -107,23 +114,25 @@ fun AppNav(vm: SummaryViewModel, ring: RingSync, modifier: Modifier = Modifier) 
             modifier = base,
         )
 
-        Route.AllDays -> if (s == null) route = Route.Home else AllDaysScreen(
+        Route.AllDays -> if (s == null) route = Route.Home else Box(base) { AllDaysScreen(
             s = s,
             onOpenDay = { route = Route.DayReport(it, true) },
             onBack = { route = Route.Home },
-        )
+        ) }
 
         Route.SleepDebt -> {
             val debt = s?.sleepDebt
             if (debt == null) route = Route.Home
-            else SleepDebtScreen(debt) { route = Route.Home }
+            else Box(base) { SleepDebtScreen(debt) { route = Route.Home } }
         }
 
-        is Route.Vital -> if (s == null) route = Route.Home else VitalTrendScreen(
+        is Route.Vital -> if (s == null) route = Route.Home else Box(base) { VitalTrendScreen(
             s = s,
             kind = r.kind,
             onBack = { route = Route.Home },
-        )
+        ) }
+
+        Route.Readiness -> Box(base) { ReadinessPlaceholder(onBack = { route = Route.Home }) }
 
         Route.Sync -> SyncScreen(
             ring = ring,
@@ -157,6 +166,17 @@ fun AppNav(vm: SummaryViewModel, ring: RingSync, modifier: Modifier = Modifier) 
             },
             healthNote = healthNote,
             onBack = { route = Route.Home },
+        )
+    }
+
+    if (showPill) {
+        NavPill(
+            selected = tabFor(route),
+            onSelect = { route = routeFor(it, s?.days?.firstOrNull()) },
+            onFab = { route = Route.Sync },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 8.dp, vertical = 12.dp),
         )
     }
     }
