@@ -101,7 +101,7 @@ private fun hourLabelStyle(color: Color): TextStyle =
  * soft halo) at the bedtime, and a small bed glyph in a translucent pill beside the knob.
  */
 @Composable
-fun BedtimeDial(bedtimeMin: Int, modifier: Modifier = Modifier, height: Dp = 170.dp) {
+fun BedtimeDial(bedtimeMin: Int, modifier: Modifier = Modifier, height: Dp = 200.dp) {
     val colors = Obs.colors
     val measurer = rememberTextMeasurer()
     BoxWithConstraints(modifier.fillMaxWidth().height(height)) {
@@ -109,11 +109,17 @@ fun BedtimeDial(bedtimeMin: Int, modifier: Modifier = Modifier, height: Dp = 170
         // receivers are Density (DrawScope is one too).
         val maxWDp = maxWidth
         val maxHDp = maxHeight
-        // Center sits below the box so the 180° sweep reads as a rainbow cap.
+        // Center sits below the middle so the 180° sweep reads as a rainbow cap, but
+        // high enough that the arc ends AND their hour labels stay inside the box:
+        // with cy=1.15h / radius=0.95h the bottom-end labels ("3", "4") fell past the
+        // bottom edge (emulator defect, redesign 10). Width caps the radius on wide
+        // screens so the cap never outgrows the reserved height.
         val cx = maxWDp / 2f
-        val cy = maxHDp * 1.15f
-        val radius = maxHDp * 0.95f
-        val labelR = radius + 16.dp
+        val cy = maxHDp * 0.78f
+        val radiusW = maxWDp * 0.40f
+        val radiusH = maxHDp * 0.52f
+        val radius = if (radiusW < radiusH) radiusW else radiusH
+        val labelR = radius + 14.dp
 
         fun posDp(angleDeg: Float, r: Dp): Pair<Dp, Dp> {
             val rad = Math.toRadians(angleDeg.toDouble())
@@ -149,9 +155,13 @@ fun BedtimeDial(bedtimeMin: Int, modifier: Modifier = Modifier, height: Dp = 170
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .offset {
+                        // Clamped inside the box as a safety net: a label can never be
+                        // cut by the edge even if geometry changes later.
+                        val maxX = (maxWDp.toPx() - measured.size.width).coerceAtLeast(0f)
+                        val maxY = (maxHDp.toPx() - measured.size.height).coerceAtLeast(0f)
                         IntOffset(
-                            (xDp.toPx() - measured.size.width / 2f).toInt(),
-                            (yDp.toPx() - measured.size.height / 2f).toInt(),
+                            (xDp.toPx() - measured.size.width / 2f).toInt().coerceIn(0, maxX.toInt()),
+                            (yDp.toPx() - measured.size.height / 2f).toInt().coerceIn(0, maxY.toInt()),
                         )
                     },
                 style = hourLabelStyle(colors.muted),
