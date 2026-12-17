@@ -22,6 +22,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import md.thomas.openoura.data.Cardio
 import md.thomas.openoura.data.Fitness
+import md.thomas.openoura.data.IdealBedtime
+import md.thomas.openoura.data.SleepHealth
+import md.thomas.openoura.data.SleepRegularity
 import md.thomas.openoura.data.IllnessResult
 import md.thomas.openoura.data.SleepDebtSummary
 import md.thomas.openoura.data.Summary
@@ -163,6 +166,126 @@ fun SleepDebtCard(debt: SleepDebtSummary, onOpen: () -> Unit, modifier: Modifier
             fontSize = 13.sp,
             color = colors.ink2,
         )
+    }
+}
+
+/**
+ * Ideal bedtime + wind-down, derived from the wearer's own wake history and sleep need
+ * ([IdealBedtime]) — a circadian-style heuristic, not a model. Sits above the sleep-debt
+ * card: both answer "when should I be in bed tonight?".
+ */
+@Composable
+fun IdealBedtimeCard(rec: IdealBedtime.Recommendation, modifier: Modifier = Modifier) {
+    val colors = Obs.colors
+    Column(
+        modifier.fillMaxWidth().obsCard(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ObsTag("ideal bedtime")
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                IdealBedtime.label(rec.bedtimeMin),
+                fontFamily = Obs.mono,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.ink,
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "start winding down at ${IdealBedtime.label(rec.windDownMin)}",
+                fontFamily = Obs.mono,
+                fontSize = 11.sp,
+                color = colors.ink2,
+            )
+        }
+        Text(
+            "From ${rec.nightsUsed} main ${if (rec.nightsUsed == 1) "night" else "nights"}: " +
+                "usual wake ${IdealBedtime.label(rec.wakeMin)}, need ${"%.1f".format(rec.needH)} h, " +
+                "plus a 15-minute falling-asleep allowance.",
+            fontFamily = Obs.prose,
+            fontSize = 12.sp,
+            color = colors.muted,
+        )
+    }
+}
+
+/**
+ * Long-term sleep health — typical score, direction of travel and schedule consistency
+ * over the aggregation window ([SleepHealth]). Always shown: while history is thin it
+ * says so honestly, the way the sleep-debt card does.
+ */
+@Composable
+fun SleepHealthCard(health: SleepHealth.Overview, modifier: Modifier = Modifier) {
+    val colors = Obs.colors
+    Column(
+        modifier.fillMaxWidth().obsCard(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            ObsTag("sleep health")
+            health.band?.let { band ->
+                Text(
+                    band.uppercase(),
+                    fontFamily = Obs.mono,
+                    fontSize = 10.sp,
+                    letterSpacing = 1.2.sp,
+                    color = when (band) {
+                        "Looking good" -> colors.good
+                        "Needs attention" -> colors.bad
+                        else -> colors.ink2
+                    },
+                )
+            }
+        }
+        if (health.band == null) {
+            Text(
+                "Accumulating — ${health.scoredNights} scored " +
+                    (if (health.scoredNights == 1) "night" else "nights") +
+                    " so far; ${SleepHealth.MIN_SCORED_NIGHTS} are needed for a trend.",
+                fontFamily = Obs.prose,
+                fontSize = 13.sp,
+                color = colors.ink2,
+            )
+        } else {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    "${health.typicalScore}",
+                    fontFamily = Obs.mono,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.ink,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "typical score over ${health.windowDays} days",
+                    fontFamily = Obs.mono,
+                    fontSize = 11.sp,
+                    color = colors.ink2,
+                )
+            }
+            val trendText = health.trend?.let { t ->
+                when {
+                    t > 0.5 -> "trending up ${"+%.0f".format(t)} pts"
+                    t < -0.5 -> "trending down ${"%.0f".format(-t)} pts"
+                    else -> "steady"
+                }
+            }
+            health.regularity?.let { reg ->
+                Text(
+                    buildString {
+                        append("Schedule ${reg.label.lowercase()} — bedtime ±${reg.bedtimeSd}m,")
+                        append(" wake ±${reg.wakeSd}m over ${reg.nights} nights")
+                        trendText?.let { append(". $it") }
+                        append(".")
+                    },
+                    fontFamily = Obs.prose,
+                    fontSize = 13.sp,
+                    color = colors.ink2,
+                )
+            } ?: trendText?.let {
+                Text(it.replaceFirstChar { c -> c.uppercase() } + ".", fontFamily = Obs.prose, fontSize = 13.sp, color = colors.ink2)
+            }
+        }
     }
 }
 

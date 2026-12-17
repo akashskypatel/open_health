@@ -1,6 +1,7 @@
 package md.thomas.openoura.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -97,6 +98,40 @@ class SummaryDecodingTest {
         assertEquals(47.3, s.fitness?.vo2max!!, 1e-9)
         assertEquals("moderate", s.sleepDebt?.state)
         assertEquals(480.0, s.sleepDebt?.days?.single()?.sleepNeedMin!!, 1e-9)
+    }
+
+    @Test
+    fun `headline vitals decode from the night json and degrade to nulls`() {
+        val night = SummaryJson.decodeFromString<Summary>(
+            """{"nights":[{"rhr":48.0,"spo2_mean":96.4,"skin_temp":36.1,"breath_rate":15.2,
+               "series":{"hr":[52.0,48.5,60.0]}}]}"""
+        ).nights.single()
+        assertEquals(48.0, night.rhr!!, 1e-9)
+        assertEquals(96.4, night.spo2Mean!!, 1e-9)
+        assertEquals(15.2, night.breathRate!!, 1e-9)
+        assertEquals(48.5, night.lowestHr!!, 1e-9)
+        assertEquals(53.5, night.avgHr!!, 1e-9)
+        val sparse = NightRow()
+        assertEquals(null, sparse.lowestHr)
+        assertEquals(null, sparse.avgHr)
+        assertEquals(null, sparse.breathRate)
+    }
+
+    @Test
+    fun `breath disturbance decodes and stays null on older cores`() {
+        val night = SummaryJson.decodeFromString<Summary>(
+            """{"nights":[{
+                "breath_rate":15.2,
+                "breath_disturbance":{"level":"few","disturbed":2,"total":14,
+                                      "median_bpm":15.1,"threshold_bpm":3.0}}]}"""
+        ).nights.single()
+        val bd = requireNotNull(night.breathDisturbance)
+        assertEquals("few", bd.level)
+        assertEquals(2, bd.disturbed)
+        assertEquals(14, bd.total)
+        assertEquals(15.1, bd.medianBpm!!, 1e-9)
+        // A night from an older core (no breath_disturbance) decodes to null, not a crash.
+        assertNull(NightRow().breathDisturbance)
     }
 
     @Test

@@ -3,6 +3,7 @@ package md.thomas.openoura.data
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -60,7 +61,36 @@ data class NightSeries(
 )
 
 @Serializable
-data class SleepScore(val score: Double? = null)
+data class ScoreComponent(
+    val key: String,
+    val score: Double? = null,
+    /** The weight actually applied, after renormalising for whatever the night lacked. */
+    val weight: Double? = null,
+    /** Per-component inputs and paper source, shaped by sleep_score.rs. */
+    val detail: JsonObject? = null,
+)
+
+@Serializable
+data class SleepScore(
+    val score: Double? = null,
+    val components: List<ScoreComponent> = emptyList(),
+    val basis: String? = null,
+)
+
+/**
+ * Exploratory breathing-disturbance classification from the ring's own per-sleep-window
+ * breathing estimate (see crates/oura-summary/src/breath.rs). Coarse signal — one value
+ * per window, not per breath — so the UI labels it experimental and never medically.
+ */
+@Serializable
+data class BreathDisturbance(
+    /** "none" / "few" / "occasional" / "frequent". */
+    val level: String,
+    val disturbed: Int,
+    val total: Int,
+    @SerialName("median_bpm") val medianBpm: Double? = null,
+    @SerialName("threshold_bpm") val thresholdBpm: Double? = null,
+)
 
 @Serializable
 data class NightRow(
@@ -78,6 +108,8 @@ data class NightRow(
     val rhr: Double? = null,
     @SerialName("skin_temp") val skinTemp: Double? = null,
     @SerialName("spo2_mean") val spo2Mean: Double? = null,
+    @SerialName("breath_rate") val breathRate: Double? = null,
+    @SerialName("breath_disturbance") val breathDisturbance: BreathDisturbance? = null,
     @SerialName("sleep_score") val sleepScore: SleepScore? = null,
     @SerialName("restless_s") val restlessSeconds: Int? = null,
     @SerialName("stages_full") val fullStages: List<Int>? = null,
@@ -93,6 +125,9 @@ data class NightRow(
     val timeline: List<Int>? get() = fullStages?.takeIf { it.isNotEmpty() } ?: stages
     val hasHypnogram: Boolean get() = (timeline?.size ?: 0) > 1
     val scoreOutOf100: Int? get() = sleepScore?.score?.takeIf { it in 0.0..100.0 }?.toInt()
+    /** Lowest and mean per-beat HR of the night — headline vitals, from the HR lane. */
+    val lowestHr: Double? get() = series?.hr?.minOrNull()
+    val avgHr: Double? get() = series?.hr?.takeIf { it.isNotEmpty() }?.let { it.sum() / it.size }
     val sleepTimes: SleepTimes? get() = fullStages?.let { SleepTimes.from(it) }
 
     fun reportStages(): List<Int>? = timeline?.takeIf { it.size > 1 }?.let {

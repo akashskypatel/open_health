@@ -1,7 +1,7 @@
 package md.thomas.openoura.ui
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -76,11 +76,13 @@ fun Polysomnograph(night: NightRow, modifier: Modifier = Modifier) {
             .pointerInput(lanes.size) {
                 val gutterPx = with(density) { GUTTER_W.toPx() }
                 val plotPx = max(1f, size.width - gutterPx)
-                detectDragGestures(
+                // Horizontal-only: the cursor is purely a time scrubber, and a vertical
+                // swipe starting on the plot must scroll the page, not move the cursor.
+                detectHorizontalDragGestures(
                     onDragStart = { pos ->
                         cursorF = ((pos.x - gutterPx) / plotPx).coerceIn(0f, 1f)
                     },
-                    onDrag = { change, _ ->
+                    onHorizontalDrag = { change, _ ->
                         cursorF = ((change.position.x - gutterPx) / plotPx).coerceIn(0f, 1f)
                     },
                     onDragEnd = { cursorF = null },

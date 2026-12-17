@@ -21,6 +21,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import md.thomas.openoura.data.IdealBedtime
+import md.thomas.openoura.data.SleepHealth
+import md.thomas.openoura.data.SleepRegularity
 import md.thomas.openoura.data.Summary
 import md.thomas.openoura.data.VitalKind
 
@@ -102,9 +105,16 @@ fun RootScreen(
 
         item { VitalsGrid(s, onOpenVital) }
 
+        IdealBedtime.recommend(s.nights, s.sleepDebt?.takeIf { it.valid }?.needH)?.let { rec ->
+            item { IdealBedtimeCard(rec) }
+        }
+
         s.sleepDebt?.let { debt ->
             item { SleepDebtCard(debt, onOpenSleepDebt) }
         }
+
+        val regularity = SleepRegularity.rating(s.nights)
+        item { SleepHealthCard(SleepHealth.overview(s.nights, regularity)) }
 
         s.illness?.let { illness ->
             item { IllnessCard(illness) }

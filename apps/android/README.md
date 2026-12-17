@@ -66,7 +66,8 @@ are the cheapest place to pin a definition before changing it anywhere else.
 ## Running it
 
 Ring sync needs real Bluetooth hardware, so the emulator can only exercise the UI against a
-seeded database. On a device:
+seeded database — for that loop (seed + emulator + install, no ring needed) see
+[`DEBUG_PROFILE.md`](DEBUG_PROFILE.md). On a device:
 
 ```bash
 adb install -r app/build/outputs/apk/lite/debug/app-lite-debug.apk

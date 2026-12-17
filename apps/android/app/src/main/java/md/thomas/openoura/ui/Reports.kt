@@ -33,7 +33,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import md.thomas.openoura.data.NightRow
+import md.thomas.openoura.data.ScoreContributors
 import md.thomas.openoura.data.Sleep
+import md.thomas.openoura.data.SleepCoaching
 import md.thomas.openoura.data.Summary
 import md.thomas.openoura.data.WakingActivityTimeline
 import md.thomas.openoura.data.clockLabel
@@ -127,7 +129,10 @@ fun SleepReport(s: Summary, night: NightRow, modifier: Modifier = Modifier) {
     val times = remember(night) { night.sleepTimes }
     val stages = remember(night) { night.reportStages() }
     val metrics = remember(night, stages) {
-        stages?.takeIf { codes -> codes.all { it in 1..4 } }?.let {
+        // Stage-0 epochs are missing data, not disqualifiers — Sleep.metrics skips them
+        // (onset measured from the first classified epoch, fragmentation across gaps
+        // only). Anything outside 0..4 would be a contract violation, so still gate on it.
+        stages?.takeIf { codes -> codes.all { it in 0..4 } }?.let {
             Sleep.metrics(it, if (times != null) it.size * 30.0 else (night.inBedH ?: 0.0) * 3600)
         }
     }
@@ -145,12 +150,30 @@ fun SleepReport(s: Summary, night: NightRow, modifier: Modifier = Modifier) {
         val asleep = times?.let { durationLabel(it.asleep) } ?: fmtMinutes(metrics?.asleepMin)
         ReadoutRow(
             listOf(
-                (night.scoreOutOf100?.let { "$it/100" } ?: "—") to "sleep score",
+                (night.scoreOutOf100?.let { "$it/100" } ?: "—") to
+                    (ScoreContributors.qualityLabel(night.scoreOutOf100)
+                        ?.let { "sleep score · $it" } ?: "sleep score"),
                 asleep to "asleep",
                 (night.efficiency?.let { "${it.roundToInt()}%" } ?: "—") to "efficiency",
             )
         )
         ObsStat("time in bed", "${night.start ?: "—"} – ${night.end ?: "—"}  ·  ${night.timeInBedLabel()}")
+        // Headline vitals — the same numbers the core already computes, surfaced as
+        // readouts instead of living only inside the polysomnograph lanes.
+        ReadoutRow(
+            listOf(
+                (night.rhr?.roundToInt()?.let { "$it bpm" } ?: "—") to "resting hr",
+                (night.lowestHr?.roundToInt()?.let { "$it bpm" } ?: "—") to "lowest hr",
+                (night.avgHr?.roundToInt()?.let { "$it bpm" } ?: "—") to "avg hr",
+            )
+        )
+        ReadoutRow(
+            listOf(
+                (night.spo2Mean?.roundToInt()?.let { "$it%" } ?: "—") to "blood oxygen",
+                (night.breathRate?.let { "%.1f /min".format(it) } ?: "—") to "breathing",
+                (night.skinTemp?.let { "%.1f °C".format(it) } ?: "—") to "skin temp",
+            )
+        )
         if (stages != null) {
             Rule("sleep stages")
             StageBar(night.deepPct, night.lightPct, night.remPct, night.wakePct)
@@ -181,6 +204,70 @@ fun SleepReport(s: Summary, night: NightRow, modifier: Modifier = Modifier) {
         } else {
             EmptyNote("Sleep staging needs more overnight heartbeat, motion and temperature data.")
             night.series?.let { if (it.hr.size > 1) Polysomnograph(night) }
+        }
+
+        val contributors = remember(night) { ScoreContributors.of(night.sleepScore) }
+        if (contributors.isNotEmpty()) {
+            Rule("sleep contributors")
+            Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                for (c in contributors) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(c.label, fontFamily = Obs.mono, fontSize = 13.sp, color = colors.ink)
+                            Spacer(Modifier.weight(1f))
+                            Text(
+                                "${c.score}",
+                                fontFamily = Obs.mono, fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium, color = colors.ink,
+                            )
+                            Text(
+                                "  ·  ${(c.weight * 100).roundToInt()}% of score",
+                                fontFamily = Obs.mono, fontSize = 11.sp, color = colors.muted,
+                            )
+                        }
+                        // Bar: filled proportion of the component score, on a hairline
+                        // track. Weights must be > 0, so each half renders only when
+                        // it has something to draw (a component scoring 100 has no track).
+                        Row(Modifier.fillMaxWidth()) {
+                            val frac = (c.score.coerceIn(0, 100)) / 100f
+                            if (frac > 0f) Box(Modifier.weight(frac).height(4.dp).background(colors.ink))
+                            if (frac < 1f) Box(
+                                Modifier.weight(1f - frac).height(4.dp)
+                                    .background(colors.rule.copy(alpha = 0.35f))
+                            )
+                        }
+                        Text(
+                            c.caption,
+                            fontFamily = Obs.mono, fontSize = 11.sp, color = colors.muted,
+                        )
+                    }
+                }
+                night.sleepScore?.basis?.let {
+                    Text(
+                        "Scored against $it — every threshold traces to a paper.",
+                        fontFamily = Obs.prose, fontSize = 12.sp, color = colors.muted,
+                    )
+                }
+            }
+        }
+
+        // Exploratory, and labelled as such: the ring's own per-window breathing
+        // estimate is coarse (one value per sleep window), so this is a hint, not a
+        // measurement — and emphatically not a medical signal.
+        night.breathDisturbance?.let { bd ->
+            Rule("breathing · experimental")
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                ObsStat(
+                    "disturbances",
+                    "${bd.level.replaceFirstChar { it.uppercase() }} · ${bd.disturbed} of ${bd.total} windows",
+                )
+                Text(
+                    "From the ring's own per-sleep-window breathing estimate — an experimental " +
+                        "exploration over a coarse signal, not a medical measurement. Windows the " +
+                        "ring did not score as sleep are excluded.",
+                    fontFamily = Obs.prose, fontSize = 12.sp, color = colors.muted,
+                )
+            }
         }
 
         metrics?.let { m ->
@@ -215,10 +302,21 @@ fun SleepReport(s: Summary, night: NightRow, modifier: Modifier = Modifier) {
             )
         }
 
-        metrics?.let { m ->
+        // Coaching fires off whatever exists (debt, contributors, efficiency, restlessness
+        // all work without full staging metrics); the descriptive interpretation lines
+        // still need the staging-derived metrics.
+        val tips = remember(night, metrics, s.sleepDebt) {
+            SleepCoaching.tips(night, metrics, s.sleepDebt, ScoreContributors.of(night.sleepScore))
+        }
+        if (tips.isNotEmpty() || metrics != null) {
             Rule("interpretation")
-            for (line in sleepInterpretation(night, m)) {
-                Text(line, fontFamily = Obs.prose, fontSize = 14.sp, color = colors.ink2)
+            for (tip in tips) {
+                Text(tip.line, fontFamily = Obs.prose, fontSize = 14.sp, color = colors.ink)
+            }
+            metrics?.let { m ->
+                for (line in sleepInterpretation(night, m)) {
+                    Text(line, fontFamily = Obs.prose, fontSize = 14.sp, color = colors.ink2)
+                }
             }
         }
 
