@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -173,8 +174,11 @@ fun DayReportScreen(
 @Composable
 private fun DayTab(label: String, active: Boolean, onClick: () -> Unit) {
     val colors = Obs.colors
+    // IntrinsicSize.Min pins the column to its label's width: the underline's
+    // fillMaxWidth() would otherwise resolve against the Row's remaining width and
+    // stretch the active tab past the screen edge (emulator defect, redesign 5b).
     Column(
-        Modifier.clickable(onClick = onClick),
+        Modifier.width(IntrinsicSize.Min).clickable(onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
