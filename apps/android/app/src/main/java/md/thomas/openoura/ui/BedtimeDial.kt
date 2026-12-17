@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import md.thomas.openoura.data.IdealBedtime
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 // The Today-home ideal-bedtime dial (redesign ticket 4, capture Screenshot_20261216-194335):
 // a rainbow arc gauge over the evening hours with a glowing knob at the recommended
@@ -190,16 +191,63 @@ fun BedtimeDial(bedtimeMin: Int, modifier: Modifier = Modifier, height: Dp = 200
     }
 }
 
-/** Side-view bed glyph: headboard post, mattress, foot post, pillow. */
+/**
+ * The bed glyph's strokes in normalized (0..1) box coordinates (ticket 16), matching the
+ * official silhouette in local/re-design/bed-icon.png: a reclined person — head circle
+ * touching a short slanted body line — lying ON the mattress stroke, which is one rounded
+ * horizontal line with a single short leg at its right end. The old glyph (headboard post
+ * + floating pillow circle) read as furniture; this reads as a person in bed. Pure so the
+ * silhouette's relations are unit-testable (BedGlyphTest); BedGlyph only scales it.
+ */
+internal data class BedGlyphStrokes(
+    val headCenter: Offset,
+    val headRadius: Float,
+    val bodyStart: Offset,
+    val bodyEnd: Offset,
+    val mattressStart: Offset,
+    val mattressEnd: Offset,
+    val legStart: Offset,
+    val legEnd: Offset,
+)
+
+internal fun bedGlyphStrokes(): BedGlyphStrokes {
+    val head = Offset(0.26f, 0.34f)
+    val headR = 0.14f
+    val mattressY = 0.72f
+    // The body line's foot end sits ON the mattress stroke, mid-span; its head end starts
+    // exactly on the head circle's edge, aimed along the same line so the two touch.
+    val bodyEnd = Offset(0.55f, mattressY)
+    val dir = bodyEnd - head
+    val len = sqrt(dir.x * dir.x + dir.y * dir.y)
+    return BedGlyphStrokes(
+        headCenter = head,
+        headRadius = headR,
+        bodyStart = head + dir * (headR / len),
+        bodyEnd = bodyEnd,
+        mattressStart = Offset(0.10f, mattressY),
+        mattressEnd = Offset(0.88f, mattressY),
+        legStart = Offset(0.84f, mattressY),
+        legEnd = Offset(0.84f, 0.92f),
+    )
+}
+
+/**
+ * Side-view bed glyph redrawn to the official silhouette (ticket 16): head circle
+ * touching the slanted body line, body lying on the mattress stroke, one short leg at
+ * the mattress's right end. Strokes come from [bedGlyphStrokes]; color/alpha and the
+ * pill around it stay theme-owned.
+ */
 @Composable
 private fun BedGlyph(color: Color) {
     Canvas(Modifier.size(16.dp)) {
+        val g = bedGlyphStrokes()
         val w = size.width
         val h = size.height
-        drawLine(color, Offset(w * 0.12f, h * 0.15f), Offset(w * 0.12f, h * 0.85f), 1.4f)
-        drawLine(color, Offset(w * 0.12f, h * 0.55f), Offset(w * 0.9f, h * 0.55f), 1.4f)
-        drawLine(color, Offset(w * 0.9f, h * 0.55f), Offset(w * 0.9f, h * 0.85f), 1.4f)
-        drawCircle(color, radius = h * 0.13f, center = Offset(w * 0.32f, h * 0.4f), style = Stroke(1.2f))
+        fun p(o: Offset) = Offset(o.x * w, o.y * h)
+        drawLine(color, p(g.mattressStart), p(g.mattressEnd), 1.4f, cap = StrokeCap.Round)
+        drawLine(color, p(g.legStart), p(g.legEnd), 1.4f, cap = StrokeCap.Round)
+        drawLine(color, p(g.bodyStart), p(g.bodyEnd), 1.4f, cap = StrokeCap.Round)
+        drawCircle(color, radius = g.headRadius * h, center = p(g.headCenter), style = Stroke(1.2f))
     }
 }
 
