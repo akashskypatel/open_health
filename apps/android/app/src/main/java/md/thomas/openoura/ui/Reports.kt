@@ -1,5 +1,6 @@
 package md.thomas.openoura.ui
 
+import android.content.Intent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,8 +31,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import md.thomas.openoura.data.NightRow
 import md.thomas.openoura.data.ScoreContributors
@@ -39,6 +43,9 @@ import md.thomas.openoura.data.SleepCoaching
 import md.thomas.openoura.data.Summary
 import md.thomas.openoura.data.WakingActivityTimeline
 import md.thomas.openoura.data.clockLabel
+import md.thomas.openoura.data.interpretationHeadline
+import md.thomas.openoura.data.interpretationLead
+import md.thomas.openoura.data.interpretationLongForm
 import md.thomas.openoura.data.wakingActivityTimeline
 import kotlin.math.max
 import kotlin.math.min
@@ -82,22 +89,59 @@ fun DayReportScreen(
     modifier: Modifier = Modifier,
 ) {
     val colors = Obs.colors
+    val context = LocalContext.current
     var sleep by remember(day) { mutableStateOf(startOnSleep) }
+    // Day navigation lives inside the screen: AppNav owns the route, and the tabs walk
+    // s.days locally — seeded from the route, re-seeded whenever the summary reloads.
+    var currentDay by remember(s) { mutableStateOf(day) }
+    val days = s.days
 
     Column(modifier.fillMaxSize().background(colors.paper)) {
-        Row(
-            Modifier.fillMaxWidth().padding(20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        // Top bar: back arrow, centered page title, share — the capture's minimal header.
+        Box(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
         ) {
+            Box(
+                Modifier.align(Alignment.CenterStart).clickable(onClick = onBack).padding(8.dp),
+            ) {
+                BackGlyph(color = colors.ink)
+            }
             Text(
-                "‹ back",
-                modifier = Modifier.clickable(onClick = onBack),
-                fontFamily = Obs.mono,
-                fontSize = 13.sp,
-                color = colors.ink2,
+                if (sleep) "Sleep" else "Activity",
+                fontFamily = Obs.prose,
+                fontSize = 16.sp,
+                color = colors.ink,
             )
-            Text(day, fontFamily = Obs.mono, fontSize = 13.sp, color = colors.muted)
+            Box(
+                Modifier.align(Alignment.CenterEnd).clickable {
+                    val night = s.nightForDay(currentDay)
+                    val text = night?.let { nightShareText(it) } ?: "Open Oura — sleep day $currentDay"
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, "Sleep — $currentDay")
+                        putExtra(Intent.EXTRA_TEXT, text)
+                    }
+                    context.startActivity(Intent.createChooser(intent, "Share night summary"))
+                }.padding(8.dp),
+            ) {
+                ShareGlyph(color = colors.ink)
+            }
+        }
+        // Day tabs: Yesterday/Today beside the newest day, short dates otherwise; the
+        // Sleep/Activity segment keeps its existing behavior at the row's right end.
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            dayStep(days, currentDay, forward = false)?.let { d ->
+                DayTab(dayTabLabel(d, days), active = false) { currentDay = d }
+            }
+            DayTab(dayTabLabel(currentDay, days), active = true) {}
+            dayStep(days, currentDay, forward = true)?.let { d ->
+                DayTab(dayTabLabel(d, days), active = false) { currentDay = d }
+            }
             Spacer(Modifier.weight(1f))
             Segmented(
                 options = listOf("Sleep", "Activity"),
@@ -110,16 +154,78 @@ fun DayReportScreen(
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             if (sleep) {
-                val night = s.nightForDay(day)
+                val night = s.nightForDay(currentDay)
                 if (night == null) {
                     item { EmptyNote("No sleep recorded for this morning.") }
                 } else {
                     item { SleepReport(s, night) }
                 }
             } else {
-                item { ActivityReport(s, day) }
+                item { ActivityReport(s, currentDay) }
             }
         }
+    }
+}
+
+/** One day-tab slot: label over a 2dp underline; the active tab carries the ink underline. */
+@Composable
+private fun DayTab(label: String, active: Boolean, onClick: () -> Unit) {
+    val colors = Obs.colors
+    Column(
+        Modifier.clickable(onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            label,
+            fontFamily = Obs.prose,
+            fontSize = 14.sp,
+            color = if (active) colors.ink else colors.muted,
+        )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(2.dp)
+                .background(if (active) colors.ink else Color.Transparent),
+        )
+    }
+}
+
+/** The capture's back arrow: a thin left-pointing arrow, drawn — no res files. */
+@Composable
+private fun BackGlyph(color: Color) {
+    Canvas(Modifier.size(22.dp)) {
+        val y = size.height / 2
+        drawLine(color, Offset(size.width * 0.92f, y), Offset(size.width * 0.08f, y), 1.6f)
+        drawLine(color, Offset(size.width * 0.34f, y - size.height * 0.22f), Offset(size.width * 0.08f, y), 1.6f)
+        drawLine(color, Offset(size.width * 0.34f, y + size.height * 0.22f), Offset(size.width * 0.08f, y), 1.6f)
+    }
+}
+
+/** The capture's share glyph: three nodes joined by two links, drawn — no res files. */
+@Composable
+private fun ShareGlyph(color: Color) {
+    Canvas(Modifier.size(20.dp)) {
+        val r = size.width * 0.10f
+        val topRight = Offset(size.width * 0.80f, size.height * 0.18f)
+        val midLeft = Offset(size.width * 0.20f, size.height * 0.50f)
+        val bottomRight = Offset(size.width * 0.80f, size.height * 0.82f)
+        drawLine(color, midLeft, topRight, 1.4f)
+        drawLine(color, midLeft, bottomRight, 1.4f)
+        drawCircle(color, r, topRight, style = Stroke(1.4f))
+        drawCircle(color, r, midLeft, style = Stroke(1.4f))
+        drawCircle(color, r, bottomRight, style = Stroke(1.4f))
+    }
+}
+
+/** The callout's ⓘ marker: ring, dot and stem, drawn — no res files. */
+@Composable
+private fun InfoGlyph(color: Color) {
+    Canvas(Modifier.size(16.dp)) {
+        val c = Offset(size.width / 2, size.height / 2)
+        drawCircle(color, radius = size.width * 0.45f, center = c, style = Stroke(1.2f))
+        drawCircle(color, radius = size.width * 0.07f, center = Offset(c.x, size.height * 0.30f))
+        drawLine(color, Offset(c.x, size.height * 0.45f), Offset(c.x, size.height * 0.72f), 1.4f)
     }
 }
 
@@ -147,12 +253,32 @@ fun SleepReport(s: Summary, night: NightRow, modifier: Modifier = Modifier) {
     }
 
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        // Score hero: the big light number with the band word beside it on the same
+        // baseline — mint for good bands, yellow for fair, coral for poor (spec §3).
+        val band = ScoreContributors.qualityLabel(night.scoreOutOf100)
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                night.scoreOutOf100?.toString() ?: "—",
+                fontFamily = Obs.prose,
+                fontSize = 64.sp,
+                fontWeight = FontWeight.Light,
+                color = colors.ink,
+            )
+            band?.let {
+                Text(
+                    it.uppercase(),
+                    modifier = Modifier.padding(start = 10.dp, bottom = 12.dp),
+                    fontFamily = Obs.prose,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.12.em,
+                    color = bandAccent(it),
+                )
+            }
+        }
         val asleep = times?.let { durationLabel(it.asleep) } ?: fmtMinutes(metrics?.asleepMin)
         ReadoutRow(
             listOf(
-                (night.scoreOutOf100?.let { "$it/100" } ?: "—") to
-                    (ScoreContributors.qualityLabel(night.scoreOutOf100)
-                        ?.let { "sleep score · $it" } ?: "sleep score"),
                 asleep to "asleep",
                 (night.efficiency?.let { "${it.roundToInt()}%" } ?: "—") to "efficiency",
             )
@@ -324,18 +450,47 @@ fun SleepReport(s: Summary, night: NightRow, modifier: Modifier = Modifier) {
 
         // Coaching fires off whatever exists (debt, contributors, efficiency, restlessness
         // all work without full staging metrics); the descriptive interpretation lines
-        // still need the staging-derived metrics.
+        // still need the staging-derived metrics. Ticket 5: serif headline over the lead
+        // prose, long-form advice in a quiet info callout with a Show more/less toggle.
         val tips = remember(night, metrics, s.sleepDebt) {
             SleepCoaching.tips(night, metrics, s.sleepDebt, ScoreContributors.of(night.sleepScore))
         }
-        if (tips.isNotEmpty() || metrics != null) {
-            Rule("interpretation")
-            for (tip in tips) {
-                Text(tip.line, fontFamily = Obs.prose, fontSize = 14.sp, color = colors.ink)
+        val interpLines = remember(night, metrics) {
+            metrics?.let { sleepInterpretation(night, it) } ?: emptyList()
+        }
+        if (tips.isNotEmpty() || interpLines.isNotEmpty()) {
+            val headline = remember(tips, night.scoreOutOf100) {
+                interpretationHeadline(tips, night.scoreOutOf100)
             }
-            metrics?.let { m ->
-                for (line in sleepInterpretation(night, m)) {
-                    Text(line, fontFamily = Obs.prose, fontSize = 14.sp, color = colors.ink2)
+            Text(headline, fontFamily = Obs.serif, fontSize = 26.sp, color = colors.ink)
+            interpretationLead(tips, interpLines)?.let {
+                Text(it, fontFamily = Obs.prose, fontSize = 15.5.sp, color = colors.ink)
+            }
+            val longForm = interpretationLongForm(tips, interpLines)
+            if (longForm.isNotEmpty()) {
+                var expanded by remember(night) { mutableStateOf(true) }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (expanded) {
+                        Row(
+                            Modifier.fillMaxWidth().obsCard(quiet = true),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            InfoGlyph(color = colors.ink2)
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                for (line in longForm) {
+                                    Text(line, fontFamily = Obs.prose, fontSize = 13.sp, color = colors.ink2)
+                                }
+                            }
+                        }
+                    }
+                    Text(
+                        if (expanded) "Show less" else "Show more",
+                        modifier = Modifier.clickable { expanded = !expanded },
+                        fontFamily = Obs.prose,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.ink,
+                    )
                 }
             }
         }
@@ -533,4 +688,56 @@ internal fun sleepInterpretation(night: NightRow, m: md.thomas.openoura.data.Sle
         if (it <= 40) out.add("REM was concentrated in the second half, the normal pattern.")
     }
     return out
+}
+
+// ── ticket 5: day-tab math, share copy and band color — pure, unit-tested ─────
+
+/** Calendar-adjacent day within `days` (newest first): forward = the newer day. */
+internal fun dayStep(days: List<String>, day: String, forward: Boolean): String? {
+    val i = days.indexOf(day)
+    if (i < 0) return null
+    return days.getOrNull(if (forward) i - 1 else i + 1)
+}
+
+/** Tab label: "Today"/"Yesterday" beside the newest day, else a short date. */
+internal fun dayTabLabel(day: String, days: List<String>): String {
+    val newest = days.firstOrNull() ?: return day
+    if (day == newest) return "Today"
+    if (day == days.getOrNull(1)) return "Yesterday"
+    return shortDate(day)
+}
+
+/** "2026-12-16" → "Dec 16"; unparseable input passes through untouched. */
+internal fun shortDate(ymd: String): String {
+    val parts = ymd.split("-")
+    if (parts.size != 3) return ymd
+    val month = parts[1].toIntOrNull() ?: return ymd
+    val dom = parts[2].toIntOrNull() ?: return ymd
+    val names = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+    return "${names[(month - 1).coerceIn(0, 11)]} $dom"
+}
+
+/** Plain-text night summary for the share intent: score, band, asleep, efficiency, window. */
+internal fun nightShareText(night: NightRow): String {
+    val score = night.scoreOutOf100
+    val band = ScoreContributors.qualityLabel(score)
+    val asleep = night.sleepTimes?.let { durationLabel(it.asleep) } ?: "—"
+    val eff = night.efficiency?.let { "${it.roundToInt()}%" } ?: "—"
+    return buildString {
+        append("Sleep ")
+        append(score?.let { "$it/100" } ?: "—")
+        band?.let { append(" · $it") }
+        append(" · asleep $asleep")
+        append(" · efficiency $eff")
+        append(" · in bed ${night.start ?: "?"} – ${night.end ?: "?"}")
+    }
+}
+
+/** Band word color: mint for the good bands, yellow for fair, coral for poor. */
+@Composable
+private fun bandAccent(label: String?): Color = when (label) {
+    "Restorative", "Good" -> Obs.colors.good
+    "Fair" -> Obs.colors.moderate
+    "Poor" -> Obs.colors.bad
+    else -> Obs.colors.muted
 }

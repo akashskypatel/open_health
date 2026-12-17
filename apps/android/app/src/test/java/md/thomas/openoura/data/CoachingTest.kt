@@ -125,4 +125,45 @@ class CoachingTest {
         assertTrue(SleepCoaching.tips(night(score = 85), metrics(), small, emptyList()).none { it.title == "Repay the deficit" })
         assertTrue(SleepCoaching.tips(night(score = 85), metrics(), invalid, emptyList()).none { it.title == "Repay the deficit" })
     }
+
+    // ── ticket 5: serif headline mapping ─────────────────────────────────────
+
+    @Test
+    fun `every coaching rule maps to a short serif headline`() {
+        assertEquals("Bank more sleep", headlineForRule("Repay the deficit"))
+        assertEquals("Protect your window", headlineForRule("Protect your sleep window"))
+        assertEquals("Tighten the window", headlineForRule("Tighten the window"))
+        assertEquals("Wind down earlier", headlineForRule("Wind down earlier"))
+        assertEquals("Calm the night", headlineForRule("Calm the middle of the night"))
+        assertEquals("Don't force it", headlineForRule("Don't force it"))
+        assertEquals("Settle the night", headlineForRule("Settle the night"))
+        assertEquals("Bank it", headlineForRule("Bank it"))
+        assertEquals("Unknown rule", headlineForRule("Unknown rule"))
+    }
+
+    @Test
+    fun `band fallback headlines cover every score band`() {
+        assertEquals("Keep it up", bandHeadline(90))
+        assertEquals("Hold the rhythm", bandHeadline(75))
+        assertEquals("Steady the week", bandHeadline(55))
+        assertEquals("Start tonight", bandHeadline(30))
+        assertEquals("Tonight's plan", bandHeadline(null))
+    }
+
+    @Test
+    fun `headline follows the dominant tip and falls back to the band`() {
+        val tips = listOf(CoachingTip("Don't force it", "body"), CoachingTip("Bank it", "body2"))
+        assertEquals("Don't force it", interpretationHeadline(tips, 80))
+        assertEquals("Hold the rhythm", interpretationHeadline(emptyList(), 75))
+    }
+
+    @Test
+    fun `lead and long-form split the interpretation`() {
+        val tips = listOf(CoachingTip("Tighten the window", "lead body"), CoachingTip("Bank it", "more"))
+        val lines = listOf("line one", "line two")
+        assertEquals("lead body", interpretationLead(tips, lines))
+        assertEquals(listOf("Bank it — more", "line one", "line two"), interpretationLongForm(tips, lines))
+        assertEquals("line one", interpretationLead(emptyList(), lines))
+        assertEquals(emptyList<String>(), interpretationLongForm(emptyList(), emptyList()))
+    }
 }
