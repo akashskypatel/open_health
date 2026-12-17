@@ -65,14 +65,6 @@ NAME_OF_TAG = {
 }
 
 
-def _bed_window(jstr):
-    try:
-        v = json.loads(jstr)
-        return (int(v["bedtime_start_ds"]), int(v["bedtime_end_ds"]))
-    except (TypeError, ValueError, KeyError):
-        return None
-
-
 def jitter_arr(vals, mult, rng, off=0.0, rel=0.08, floor=None, ceil=None):
     out = []
     for v in vals:
@@ -187,17 +179,33 @@ def main():
     template = [r for r in ev if lo <= r[3] <= hi]
     if not template:
         sys.exit("template window empty")
+    # Continuous ACm cadence replaces the template's sparse sleep_acm_period rows:
+    # score + debt need complete_staging (ZERO unclassified epochs), and real nights
+    # carry multi-hour measurement holes that survive naive cloning. The cadence spans
+    # the template's own acm ds-range; bed markers are rewritten to that range.
+    acm = [r for r in template if r[1] == T_SLEEP_ACM]
+    core0, core1 = min(r[3] for r in acm), max(r[3] for r in acm)
+    cu_core0 = min(r[6] for r in acm if r[3] <= core0 + 600)
+    acm_vectors = [json.loads(r[5]).get("acm_mad", []) for r in acm]
+    acm_vectors = [v for v in acm_vectors if len(v) == 6]
+    acm_mean = [sum(v[i] for v in acm_vectors) / len(acm_vectors) for i in range(6)]
+    acm_spread = [
+        max((abs(v[i] - acm_mean[i]) for v in acm_vectors), default=1.0) for i in range(6)
+    ]
     last_cu = max(r[6] for r in ev)
     print(f"bedtime windows: {beds}")
-    print(f"template: {len(template)} events in ds [{lo}, {hi}]  last_cu={last_cu}")
+    print(f"template: {len(template)} events in ds [{lo}, {hi}]  acm core [{core0}, {core1}]  "
+          f"last_cu={last_cu}")
 
     inserted = 0
     for i in range(a.nights):
         name = PROFILES[i][0]
         prof = PROFILES[i]
-        days = -(3 + 3 * i)   # spread synthetic nights backward through history; keeps
-        # real nights as the most recent data (Today stays real, insights stay driven by
-        # the live export). Ring ds goes negative — pure linear-clock arithmetic.
+        # Spread synthetic nights backward through history (keeps real nights as the
+        # most recent data: Today stays real, insights stay driven by the live export).
+        # Close enough that ≥5 complete nights land inside the rolling 14-day debt
+        # window. Ring ds goes negative — pure linear-clock arithmetic.
+        days = -(2 + 2 * i)
         delta_sec = days * 86400 + BEDTIME_OFFSET[i]
         # ds and cu shift by the SAME wall offset (ticks = sec*10): the clone's own
         # (ds,cu) pairs then fit the exact 10-ticks/s slope the clock expects, and δ
@@ -210,16 +218,16 @@ def main():
             "insert into phone_anchors (serial, ring_timestamp, unix_time, captured_unix) "
             "select serial, ring_timestamp + ?, unix_time + ?, captured_unix + ? from phone_anchors",
             (delta_ticks, delta_sec, delta_sec))
-        span = max(r[3] for r in template) - min(r[3] for r in template)
-        # Gap night: blank the middle 25% (drop events in that ds window, keep markers).
-        g0 = min(r[3] for r in template) + int(span * 0.375)
-        g1 = min(r[3] for r in template) + int(span * 0.625)
+        # Gap night: blank the middle 25% of the scored core (cadence + surrounding
+        # events) to exercise the unclassified-gap path on purpose.
+        g0 = core0 + int((core1 - core0) * 0.375)
+        g1 = core0 + int((core1 - core0) * 0.625)
         for (serial, tag, nm, ds, body, jstr, cu) in template:
             if tag in SKIP_TAGS or tag == T_BREATH:
                 continue
-            if tag == T_BEDTIME and _bed_window(jstr) not in ((t0, t1), None):
-                continue  # overlapping shorter marker for the same real night: one bed per clone
-            if name == GAP_NIGHT and g0 <= ds <= g1 and tag not in (T_BEDTIME,):
+            if tag in (T_BEDTIME, T_SLEEP_ACM):
+                continue  # both regenerated below: tight marker + continuous cadence
+            if name == GAP_NIGHT and g0 <= ds <= g1:
                 continue
             nj = perturb(tag, jstr, prof[1:], rng, delta_ticks)
             if nj is None:
@@ -229,10 +237,40 @@ def main():
                 "values (?,?,?,?,?,?,?)",
                 (serial, tag, nm, ds + delta_ticks, body, nj, cu + delta_sec))
             inserted += 1
-        # Inject breath windows across the template's sleep core.
-        core = [r for r in template if r[1] == T_SLEEP_ACM]
-        c0, c1 = min(r[3] for r in core), max(r[3] for r in core)
-        cu0 = min(r[6] for r in core)
+        # Bed marker covers exactly the scored core, so there are no unclassified edge
+        # gaps at the window boundaries.
+        cur.execute(
+            "insert into events (serial, tag, name, ring_timestamp, body, decoded_json, captured_unix) "
+            "values (?,?,?,?,?,?,?)",
+            (template[0][0], T_BEDTIME, "bedtime_period", core1 + delta_ticks, b"",
+             json.dumps({"bedtime_start_ds": core0 + delta_ticks,
+                         "bedtime_end_ds": core1 + delta_ticks,
+                         "duration_hours": round((core1 - core0) / 36_000.0, 2)}),
+             cu_core0 + delta_sec + int((core1 - core0) / TICKS_PER_SEC)))
+        inserted += 1
+        # Continuous 30-second ACm cadence over the core: a fully classifiable night is
+        # what score + debt need (complete_staging). Features are per-channel gaussians
+        # matched to the template's own acm_mad distributions, scaled by the profile.
+        acm_mult = prof[1]
+        k = 0
+        while core0 + k * 300 <= core1:
+            ds = core0 + k * 300
+            if not (name == GAP_NIGHT and g0 <= ds <= g1):
+                feats = [
+                    max(0.0, rng.gauss(acm_mean[i] * acm_mult, acm_spread[i] * max(1.0, acm_mult)))
+                    for i in range(6)
+                ]
+                cur.execute(
+                    "insert into events (serial, tag, name, ring_timestamp, body, decoded_json, captured_unix) "
+                    "values (?,?,?,?,?,?,?)",
+                    (template[0][0], T_SLEEP_ACM, "sleep_acm_period", ds + delta_ticks, b"",
+                     json.dumps({"acm_mad": [round(f, 4) for f in feats]}),
+                     cu_core0 + delta_sec + k * 30))
+                inserted += 1
+            k += 1
+        # Inject breath windows across the scored core.
+        c0, c1 = core0, core1
+        cu0 = cu_core0
         vals = breath_series(prof[4], rng)
         for k, rr in enumerate(vals):
             frac = (k + 0.5) / max(1, len(vals))
