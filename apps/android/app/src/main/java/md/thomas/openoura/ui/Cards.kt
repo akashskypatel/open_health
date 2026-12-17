@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.sp
 import md.thomas.openoura.data.Cardio
 import md.thomas.openoura.data.Fitness
 import md.thomas.openoura.data.SleepHealth
+import md.thomas.openoura.data.Trend
 import md.thomas.openoura.data.SleepRegularity
 import md.thomas.openoura.data.IllnessResult
 import md.thomas.openoura.data.SleepDebtSummary
@@ -304,6 +305,93 @@ fun SleepHealthCard(health: SleepHealth.Overview, modifier: Modifier = Modifier)
                 color = colors.ink2,
             )
         }
+    }
+}
+
+/**
+ * The recovery band, in percent (ticket 17): one ±5% noise band drives BOTH the note
+ * sentence's variants and the caption's tone colour, so a caption and the sentence can
+ * never disagree. It is tighter than the palette's default ±8% noticeability threshold
+ * because the ticket's worked example (HRV -25%, resting HR +6%) has to read dipping
+ * with both captions coral; ±8% would grey the +6% caption next to a "steady" sentence.
+ */
+internal const val RECOVERY_BAND_PCT = 5.0
+
+/**
+ * The recovery note sentence over the two vital deltas (ticket 17): HRV up or resting
+ * HR down beyond the band is recovery improving, the mirror is dipping (dipping wins
+ * when the two conflict), anything inside the band is steady. Null when either delta
+ * is missing — no card, no sentence. Pure — unit-tested; behavioural tone per
+ * data/Coaching.kt, never medical.
+ */
+internal fun recoveryNote(hrvDeltaPct: Double?, rhrDeltaPct: Double?): String? {
+    if (hrvDeltaPct == null || rhrDeltaPct == null) return null
+    if (!hrvDeltaPct.isFinite() || !rhrDeltaPct.isFinite()) return null
+    val hrvBad = hrvDeltaPct < -RECOVERY_BAND_PCT
+    val rhrBad = rhrDeltaPct > RECOVERY_BAND_PCT
+    val hrvGood = hrvDeltaPct > RECOVERY_BAND_PCT
+    val rhrGood = rhrDeltaPct < -RECOVERY_BAND_PCT
+    return when {
+        hrvBad || rhrBad -> "Recovery dipping, take it easy."
+        hrvGood || rhrGood -> "Recovery improving, keep the rhythm."
+        else -> "Recovery steady, hold the routine."
+    }
+}
+
+/** `+6% vs baseline` / `-25% vs baseline`; null when the delta is missing. */
+internal fun deltaCaption(deltaPct: Double?): String? {
+    if (deltaPct == null || !deltaPct.isFinite()) return null
+    val sign = if (deltaPct >= 0) "+" else ""
+    return "$sign${fmt(deltaPct)}% vs baseline"
+}
+
+/**
+ * One vital-delta card (ticket 17): eyebrow tag, big ink value with its unit, and the
+ * delta caption in the band's tone colour — HRV reads goodWhenPositive, resting HR the
+ * mirror (a rise is the bad direction). The caller omits the card when the Trend is
+ * empty; the caption itself only renders when a delta exists.
+ */
+@Composable
+fun VitalDeltaCard(
+    tag: String,
+    trend: Trend,
+    unit: String,
+    goodWhenPositive: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = Obs.colors
+    val latest = trend.latest ?: return
+    Column(modifier.fillMaxWidth().obsCard(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ObsTag(tag)
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                fmt(latest),
+                fontFamily = Obs.ui,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.ink,
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(unit, fontFamily = Obs.ui, fontSize = 11.sp, color = colors.ink2)
+        }
+        deltaCaption(trend.deltaPct)?.let { caption ->
+            Text(
+                caption,
+                fontFamily = Obs.ui,
+                fontSize = 12.sp,
+                color = colors.tone(trend.deltaPct, goodWhenPositive, threshold = RECOVERY_BAND_PCT),
+            )
+        }
+    }
+}
+
+/** The recovery note card: the behavioural sentence in the narrative serif. */
+@Composable
+fun RecoveryNoteCard(note: String, modifier: Modifier = Modifier) {
+    val colors = Obs.colors
+    Column(modifier.fillMaxWidth().obsCard(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ObsTag("recovery")
+        Text(note, fontFamily = Obs.serif, fontSize = 16.sp, color = colors.ink)
     }
 }
 
