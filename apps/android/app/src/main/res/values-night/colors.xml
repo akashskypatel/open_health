@@ -1,3 +1,5 @@
 <resources>
-    <color name="paper">#131110</color>
+    <!-- Dark-pinned app: the night value matches the default dark page color so the
+         window/status/nav bars stay #19191c in every system theme (no white flash). -->
+    <color name="paper">#19191c</color>
 </resources>

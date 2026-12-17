@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A ring, drawn as a stroked circle in ink on the Quiet Ink paper background. -->
+<!-- A ring, drawn as a stroked circle in warm-white ink (#F4ECE8 = ObsColors.ink) on
+     the dark #19191c icon background, so it stays legible under the dark-pinned theme. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:strokeColor="#26231E"
+        android:strokeColor="#F4ECE8"
         android:strokeWidth="7"
         android:fillColor="#00000000"
         android:pathData="M54,32 a22,22 0 1,0 0.1,0 z" />
