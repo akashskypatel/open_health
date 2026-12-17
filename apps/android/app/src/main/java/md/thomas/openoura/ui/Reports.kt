@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,13 +37,17 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import md.thomas.openoura.data.BreathDisturbance
 import md.thomas.openoura.data.NightRow
 import md.thomas.openoura.data.ScoreContributors
 import md.thomas.openoura.data.Sleep
 import md.thomas.openoura.data.SleepCoaching
+import md.thomas.openoura.data.breathDotFractions
+import md.thomas.openoura.data.breathHeadline
 import md.thomas.openoura.data.Summary
 import md.thomas.openoura.data.WakingActivityTimeline
 import md.thomas.openoura.data.clockLabel
@@ -421,20 +426,46 @@ fun SleepReport(s: Summary, night: NightRow, modifier: Modifier = Modifier) {
 
         // Exploratory, and labelled as such: the ring's own per-window breathing
         // estimate is coarse (one value per sleep window), so this is a hint, not a
-        // measurement — and emphatically not a medical signal.
+        // measurement — and emphatically not a medical signal. Ticket 9 restyles it to
+        // the capture's narrative grammar; the data gate (no breath events → hidden)
+        // is unchanged.
         night.breathDisturbance?.let { bd ->
-            Rule("breathing · experimental")
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                ObsStat(
-                    "disturbances",
-                    "${bd.level.replaceFirstChar { it.uppercase() }} · ${bd.disturbed} of ${bd.total} windows",
-                )
+            val headline = breathHeadline(bd.level)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("NIGHTTIME BREATHING", style = ObsText.eyebrow, color = colors.muted)
+                Text(headline, style = ObsText.displaySerif, color = colors.ink)
                 Text(
                     "From the ring's own per-sleep-window breathing estimate — an experimental " +
                         "exploration over a coarse signal, not a medical measurement. Windows the " +
                         "ring did not score as sleep are excluded.",
-                    fontFamily = Obs.prose, fontSize = 12.sp, color = colors.muted,
+                    style = ObsText.body, color = colors.ink2,
                 )
+                Text(
+                    "BREATHING DISTURBANCES",
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center,
+                    style = ObsText.eyebrow,
+                    color = colors.muted,
+                )
+                BreathTimeline(bd, night)
+                BreathLegend()
+                // Prevailing pattern: raised tile, label left, band word in a pill right.
+                Row(
+                    Modifier.fillMaxWidth().obsCard(padding = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Prevailing pattern", style = ObsText.body, color = colors.ink)
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        headline,
+                        modifier = Modifier
+                            .background(colors.surface, RoundedCornerShape(999.dp))
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        style = ObsText.body.copy(fontSize = 13.sp),
+                        color = colors.ink,
+                    )
+                    Text(" ›", style = ObsText.body, color = colors.muted)
+                }
             }
         }
 
@@ -795,4 +826,49 @@ internal fun keyMetricTiles(night: NightRow): List<Pair<String, String>> {
     night.inBedH?.takeIf { it > 0 }?.let { out.add("Time in bed" to ScoreContributors.formatHM(it)) }
     night.efficiency?.let { out.add("Sleep efficiency" to "${it.roundToInt()}%") }
     return out
+}
+
+/**
+ * The breathing disturbances timeline: ticks at the disturbed windows over the night's
+ * first→last timestamp axis (the chart grammar's TimeAxis/axisLabels). The core carries
+ * counts, not per-window flags, so [breathDotFractions] spreads them evenly — a density
+ * read, documented in its KDoc.
+ */
+@Composable
+private fun BreathTimeline(bd: BreathDisturbance, night: NightRow) {
+    val colors = Obs.colors
+    val win = remember(night) { nightWindow(night) }
+    val dots = remember(bd) { breathDotFractions(bd.disturbed, bd.total) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(Modifier.fillMaxWidth().height(10.dp)) {
+            Canvas(Modifier.fillMaxSize()) {
+                for (f in dots) {
+                    val x = f * size.width
+                    drawLine(colors.light, Offset(x, 0f), Offset(x, size.height), 2f)
+                }
+            }
+        }
+        TimeAxis(axisLabels(win.a, win.b), Modifier.fillMaxWidth())
+    }
+}
+
+/** Legend for the disturbance scale: three gray intensities, Few → Frequent. */
+@Composable
+private fun BreathLegend() {
+    val colors = Obs.colors
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for ((name, alpha) in listOf("Few" to 0.35f, "Occasional" to 0.65f, "Frequent" to 1.0f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Box(Modifier.size(7.dp).background(colors.muted.copy(alpha = alpha), CircleShape))
+                Text(name, fontFamily = Obs.ui, fontSize = 11.sp, color = colors.muted)
+            }
+        }
+    }
 }

@@ -1,5 +1,6 @@
 package md.thomas.openoura.data
 
+import kotlin.math.min
 import kotlin.math.round
 
 /**
@@ -175,3 +176,29 @@ fun interpretationLead(tips: List<CoachingTip>, lines: List<String>): String? =
 /** Long-form advice for the info callout: the remaining tips plus the interpretation. */
 fun interpretationLongForm(tips: List<CoachingTip>, lines: List<String>): List<String> =
     tips.drop(1).map { it.line } + lines
+
+/**
+ * The nighttime-breathing section's serif headline (redesign ticket 9): bucket → the
+ * capture's short phrase. Pure — unit-tested.
+ */
+fun breathHeadline(level: String?): String = when (level) {
+    "none" -> "Steady"
+    "few", "occasional" -> "Mostly steady"
+    "frequent" -> "Varied"
+    else -> "Mostly steady"
+}
+
+/**
+ * X positions (0..1 fractions of the axis) for the breathing timeline's disturbance
+ * ticks. The core emits aggregate counts — disturbed out of total windows — not
+ * per-window flags, so the ticks spread evenly across the night: a density read, not
+ * per-window truth (documented deviation). Pure — unit-tested.
+ */
+fun breathDotFractions(disturbed: Int, total: Int): List<Float> {
+    if (disturbed <= 0 || total <= 0) return emptyList()
+    val n = min(disturbed, total)
+    return (0 until n).map { i ->
+        val index = i.toLong() * total / n
+        ((index + 0.5) / total).toFloat()
+    }
+}

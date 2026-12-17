@@ -17,6 +17,9 @@ object SleepHealth {
     /** Scored nights needed before a trend/band is reported. */
     const val MIN_SCORED_NIGHTS = 3
 
+    /** The teaser's "Typical sleep score: NN" sub-chip only once enough nights exist. */
+    fun typicalChipVisible(scoredNights: Int): Boolean = scoredNights >= MIN_SCORED_NIGHTS
+
     data class Overview(
         /** Median nightly score over the window; null when nothing was scored. */
         val typicalScore: Int?,

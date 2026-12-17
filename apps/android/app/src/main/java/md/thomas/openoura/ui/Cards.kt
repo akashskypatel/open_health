@@ -1,5 +1,6 @@
 package md.thomas.openoura.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,10 +14,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -174,63 +178,53 @@ fun SleepDebtCard(debt: SleepDebtSummary, onOpen: () -> Unit, modifier: Modifier
 
 /**
  * Long-term sleep health — typical score, direction of travel and schedule consistency
- * over the aggregation window ([SleepHealth]). Always shown: while history is thin it
- * says so honestly, the way the sleep-debt card does.
+ * over the aggregation window ([SleepHealth]). Restyled to the capture's teaser grammar
+ * (ticket 9): moon glyph in a circle, label + colored status word, and the typical-score
+ * sub-chip once enough nights are scored. While history is thin it says so honestly.
  */
 @Composable
 fun SleepHealthCard(health: SleepHealth.Overview, modifier: Modifier = Modifier) {
     val colors = Obs.colors
     Column(
         modifier.fillMaxWidth().obsCard(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            ObsTag("sleep health")
-            health.band?.let { band ->
-                Text(
-                    band.uppercase(),
-                    fontFamily = Obs.ui,
-                    fontSize = 10.sp,
-                    letterSpacing = 1.2.sp,
-                    color = when (band) {
-                        "Looking good" -> colors.good
-                        "Needs attention" -> colors.bad
-                        else -> colors.ink2
-                    },
-                )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(
+                Modifier.size(34.dp).background(colors.quiet, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                MoonGlyph(color = colors.ink2, cutout = colors.quiet)
             }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Sleep Health", style = ObsText.body, color = colors.ink)
+                val (word, accent) = when (health.band) {
+                    "Looking good" -> "LOOKING GOOD" to colors.good
+                    "Mixed" -> "MIXED" to colors.moderate
+                    "Needs attention" -> "NEEDS ATTENTION" to colors.bad
+                    else -> "ACCUMULATING" to colors.muted
+                }
+                Text(word, style = ObsText.eyebrow, color = accent)
+            }
+            Spacer(Modifier.weight(1f))
+            Text("›", style = ObsText.body, color = colors.muted)
         }
-        if (health.band == null) {
+        if (health.band != null && health.typicalScore != null &&
+            SleepHealth.typicalChipVisible(health.scoredNights)
+        ) {
             Text(
-                "Accumulating — ${health.scoredNights} scored " +
-                    (if (health.scoredNights == 1) "night" else "nights") +
-                    " so far; ${SleepHealth.MIN_SCORED_NIGHTS} are needed for a trend.",
-                fontFamily = Obs.prose,
-                fontSize = 13.sp,
+                "Typical sleep score: ${health.typicalScore}",
+                modifier = Modifier
+                    .background(colors.surface, RoundedCornerShape(999.dp))
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                style = ObsText.body.copy(fontSize = 12.sp),
                 color = colors.ink2,
             )
-        } else {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    "${health.typicalScore}",
-                    fontFamily = Obs.ui,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.ink,
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "typical score over ${health.windowDays} days",
-                    fontFamily = Obs.ui,
-                    fontSize = 11.sp,
-                    color = colors.ink2,
-                )
-            }
             val trendText = health.trend?.let { t ->
                 when {
-                    t > 0.5 -> "trending up ${"+%.0f".format(t)} pts"
-                    t < -0.5 -> "trending down ${"%.0f".format(-t)} pts"
-                    else -> "steady"
+                    t > 0.5 -> "Trending up ${"+%.0f".format(t)} pts"
+                    t < -0.5 -> "Trending down ${"%.0f".format(-t)} pts"
+                    else -> "Steady"
                 }
             }
             health.regularity?.let { reg ->
@@ -242,13 +236,34 @@ fun SleepHealthCard(health: SleepHealth.Overview, modifier: Modifier = Modifier)
                         append(".")
                     },
                     fontFamily = Obs.prose,
-                    fontSize = 13.sp,
-                    color = colors.ink2,
+                    fontSize = 12.sp,
+                    color = colors.muted,
                 )
             } ?: trendText?.let {
-                Text(it.replaceFirstChar { c -> c.uppercase() } + ".", fontFamily = Obs.prose, fontSize = 13.sp, color = colors.ink2)
+                Text(it + ".", fontFamily = Obs.prose, fontSize = 12.sp, color = colors.muted)
             }
+        } else {
+            // The seed's honest state, in the new grammar: the status word carries
+            // "Accumulating", the line carries the scored-night count.
+            Text(
+                "${health.scoredNights} scored " +
+                    (if (health.scoredNights == 1) "night" else "nights") +
+                    " so far; ${SleepHealth.MIN_SCORED_NIGHTS} are needed for a trend.",
+                style = ObsText.body.copy(fontSize = 13.sp),
+                color = colors.ink2,
+            )
         }
+    }
+}
+
+/** Crescent moon glyph for the sleep-health teaser — drawn, no res files. */
+@Composable
+private fun MoonGlyph(color: Color, cutout: Color) {
+    Canvas(Modifier.size(18.dp)) {
+        val r = size.width * 0.42f
+        val c = Offset(size.width / 2, size.height / 2)
+        drawCircle(color, r, c)
+        drawCircle(cutout, r * 0.86f, Offset(c.x + r * 0.38f, c.y - r * 0.2f))
     }
 }
 
