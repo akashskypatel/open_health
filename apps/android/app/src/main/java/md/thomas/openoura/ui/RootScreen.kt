@@ -2,7 +2,6 @@ package md.thomas.openoura.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -185,9 +183,9 @@ fun RootScreen(
 
 /**
  * The capture's score-circle row: dark translucent chips with a micro label over the
- * value and a caption under each. Resilience/Readiness show honest em-dashes — the lite
- * build has no models for them, exactly as Oura shows "—" for uncalibrated metrics.
- * Horizontally scrollable so four 88dp chips fit a 360dp width.
+ * value and a caption under each. Only the two metrics this build actually measures
+ * remain (ticket 14) — Resilience/Readiness were permanent em-dashes in lite — so the
+ * pair is centered instead of scroll-packed: two 88dp chips always fit.
  */
 @Composable
 private fun ScoreCircles(s: Summary, modifier: Modifier = Modifier) {
@@ -196,39 +194,36 @@ private fun ScoreCircles(s: Summary, modifier: Modifier = Modifier) {
     val hr = s.vitals.hr?.latest ?: latest?.avgHr
     val chips = listOf(
         Triple("SLEEP SCORE", latest?.scoreOutOf100?.toString() ?: "—", "Sleep"),
-        Triple("RESILIENCE", "—", "Resilience"),
-        Triple("READINESS", "—", "Readiness"),
         Triple("HEART RATE", hr?.roundToInt()?.toString() ?: "—", "Heart rate"),
     )
-    Row(
-        modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(18.dp),
-    ) {
-        for ((label, value, caption) in chips) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box(
-                    Modifier.size(88.dp).background(colors.quiet.copy(alpha = 0.78f), CircleShape),
-                    contentAlignment = Alignment.Center,
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            for ((label, value, caption) in chips) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    Box(
+                        Modifier.size(88.dp).background(colors.quiet.copy(alpha = 0.78f), CircleShape),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            label,
-                            fontFamily = Obs.prose,
-                            fontSize = 8.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.12.em,
-                            color = colors.muted,
-                        )
-                        Text(value, fontFamily = Obs.prose, fontSize = 24.sp, color = colors.ink)
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                label,
+                                fontFamily = Obs.prose,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.12.em,
+                                color = colors.muted,
+                            )
+                            Text(value, fontFamily = Obs.prose, fontSize = 24.sp, color = colors.ink)
+                        }
                     }
+                    Text(caption, fontFamily = Obs.prose, fontSize = 13.sp, color = colors.ink2)
                 }
-                Text(caption, fontFamily = Obs.prose, fontSize = 13.sp, color = colors.ink2)
             }
         }
     }
