@@ -2,30 +2,36 @@ package md.thomas.openoura.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import md.thomas.openoura.data.IdealBedtime
 import md.thomas.openoura.data.SleepHealth
 import md.thomas.openoura.data.SleepRegularity
 import md.thomas.openoura.data.Summary
 import md.thomas.openoura.data.VitalKind
+import kotlin.math.roundToInt
 
 /**
  * The home screen: one scrolling column, no bottom nav — the same shape as `RootView` in
@@ -48,26 +54,41 @@ fun RootScreen(
     val colors = Obs.colors
     val s = vm.summary
 
-    LazyColumn(
-        modifier = modifier,
-        contentPadding = PaddingValues(20.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+    // The night-sky photo is licensed, so the page sits on the spec's vertical gradient:
+    // green-tinted top fading to the near-black page color (design spec §1). Painted on a
+    // viewport-sized Box so it stays put while the column scrolls.
+    Box(
+        modifier.background(Brush.verticalGradient(listOf(colors.pageTop, colors.paper))),
     ) {
-        item {
-            Header(
-                loading = vm.loading,
-                progress = vm.modelProgress,
-                syncBusy = syncBusy,
-                recentlySynced = recentlySynced,
-                onOpenSync = onOpenSync,
-                onOpenProfile = onOpenProfile,
-            )
-        }
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(20.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            item {
+                Header(
+                    loading = vm.loading,
+                    progress = vm.modelProgress,
+                    syncBusy = syncBusy,
+                    recentlySynced = recentlySynced,
+                    onOpenSync = onOpenSync,
+                    onOpenProfile = onOpenProfile,
+                )
+            }
 
-        if (s == null) {
-            item { EmptyNote("Loading…") }
-            return@LazyColumn
-        }
+            // Score circles + the ideal-bedtime dial are the capture's hero, directly
+            // under the header. The dial replaces the old IdealBedtimeCard row.
+            if (s != null) {
+                item { ScoreCircles(s) }
+                IdealBedtime.recommend(s.nights, s.sleepDebt?.takeIf { it.valid }?.needH)?.let { rec ->
+                    item { BedtimeHero(rec) }
+                }
+            }
+
+            if (s == null) {
+                item { EmptyNote("Loading…") }
+                return@LazyColumn
+            }
 
         s.error?.let { error ->
             item {
@@ -104,10 +125,6 @@ fun RootScreen(
         }
 
         item { VitalsGrid(s, onOpenVital) }
-
-        IdealBedtime.recommend(s.nights, s.sleepDebt?.takeIf { it.valid }?.needH)?.let { rec ->
-            item { IdealBedtimeCard(rec) }
-        }
 
         s.sleepDebt?.let { debt ->
             item { SleepDebtCard(debt, onOpenSleepDebt) }
@@ -166,6 +183,58 @@ fun RootScreen(
                     ObsStat("days of data", fmt(device.daysOfData))
                     ObsStat("nights", device.nights?.toString() ?: "—")
                 }
+            }
+        }
+        }
+    }
+}
+
+/**
+ * The capture's score-circle row: dark translucent chips with a micro label over the
+ * value and a caption under each. Resilience/Readiness show honest em-dashes — the lite
+ * build has no models for them, exactly as Oura shows "—" for uncalibrated metrics.
+ * Horizontally scrollable so four 88dp chips fit a 360dp width.
+ */
+@Composable
+private fun ScoreCircles(s: Summary, modifier: Modifier = Modifier) {
+    val colors = Obs.colors
+    val latest = s.nightForDay(s.days.firstOrNull() ?: "") ?: s.nights.firstOrNull()
+    val hr = s.vitals.hr?.latest ?: latest?.avgHr
+    val chips = listOf(
+        Triple("SLEEP SCORE", latest?.scoreOutOf100?.toString() ?: "—", "Sleep"),
+        Triple("RESILIENCE", "—", "Resilience"),
+        Triple("READINESS", "—", "Readiness"),
+        Triple("HEART RATE", hr?.roundToInt()?.toString() ?: "—", "Heart rate"),
+    )
+    Row(
+        modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        for ((label, value, caption) in chips) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    Modifier.size(88.dp).background(colors.quiet.copy(alpha = 0.78f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            label,
+                            fontFamily = Obs.prose,
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.12.em,
+                            color = colors.muted,
+                        )
+                        Text(value, fontFamily = Obs.prose, fontSize = 24.sp, color = colors.ink)
+                    }
+                }
+                Text(caption, fontFamily = Obs.prose, fontSize = 13.sp, color = colors.ink2)
             }
         }
     }
