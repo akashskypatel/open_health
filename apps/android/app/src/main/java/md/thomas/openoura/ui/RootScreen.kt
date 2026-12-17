@@ -144,7 +144,7 @@ fun RootScreen(
                 Text(
                     "show all ${days.size} days ›",
                     modifier = Modifier.clickable(onClick = onOpenAllDays),
-                    fontFamily = Obs.mono,
+                    fontFamily = Obs.ui,
                     fontSize = 13.sp,
                     color = colors.link,
                 )
@@ -159,7 +159,7 @@ fun RootScreen(
                 ) {
                     Rule("on-device models")
                     for (e in s.modelErrors) {
-                        Text(e, fontFamily = Obs.mono, fontSize = 11.sp, color = colors.bad)
+                        Text(e, fontFamily = Obs.ui, fontSize = 11.sp, color = colors.bad)
                     }
                 }
             }
@@ -265,7 +265,7 @@ private fun Header(
             Text(
                 "profile",
                 modifier = Modifier.clickable(onClick = onOpenProfile),
-                fontFamily = Obs.mono,
+                fontFamily = Obs.ui,
                 fontSize = 12.sp,
                 color = colors.ink2,
             )
@@ -287,12 +287,12 @@ private fun Header(
                     )
                 )
                 Spacer(Modifier.width(6.dp))
-                Text("sync", fontFamily = Obs.mono, fontSize = 12.sp, color = colors.ink2)
+                Text("sync", fontFamily = Obs.ui, fontSize = 12.sp, color = colors.ink2)
             }
         }
         val note = progress ?: if (loading) "reading ring data…" else null
         if (note != null) {
-            Text(note, fontFamily = Obs.mono, fontSize = 11.sp, color = colors.muted)
+            Text(note, fontFamily = Obs.ui, fontSize = 11.sp, color = colors.muted)
         }
     }
 }

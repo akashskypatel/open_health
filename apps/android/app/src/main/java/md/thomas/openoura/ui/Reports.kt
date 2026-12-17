@@ -55,14 +55,14 @@ import kotlin.math.roundToInt
 // apps/ios/OuraApp/Reports.swift and the web dashboard's `sleepReport`/`activityReport`.
 
 
-/** A big mono datum with a tiny uppercase caption — the readout atom. */
+/** A big sans datum with a tiny uppercase caption — the readout atom. */
 @Composable
 fun Readout(value: String, caption: String, accent: Color = Obs.colors.ink, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(value, fontFamily = Obs.mono, fontSize = 20.sp, fontWeight = FontWeight.Medium, color = accent)
+        Text(value, fontFamily = Obs.ui, fontSize = 20.sp, fontWeight = FontWeight.Medium, color = accent)
         Text(
             caption.uppercase(),
-            fontFamily = Obs.mono,
+            fontFamily = Obs.ui,
             fontSize = 9.sp,
             letterSpacing = 1.2.sp,
             color = Obs.colors.ink2,
@@ -253,25 +253,21 @@ fun SleepReport(s: Summary, night: NightRow, modifier: Modifier = Modifier) {
     }
 
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        // Score hero: the big light number with the band word beside it on the same
+        // Score hero: the big light numeral with the band word beside it on the same
         // baseline — mint for good bands, yellow for fair, coral for poor (spec §3).
+        // Type scale from ObsText (ticket 2), color mapping from bandAccent (ticket 5).
         val band = ScoreContributors.qualityLabel(night.scoreOutOf100)
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
                 night.scoreOutOf100?.toString() ?: "—",
-                fontFamily = Obs.prose,
-                fontSize = 64.sp,
-                fontWeight = FontWeight.Light,
+                style = ObsText.scoreNumber,
                 color = colors.ink,
             )
             band?.let {
                 Text(
                     it.uppercase(),
                     modifier = Modifier.padding(start = 10.dp, bottom = 12.dp),
-                    fontFamily = Obs.prose,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.12.em,
+                    style = ObsText.scoreBand,
                     color = bandAccent(it),
                 )
             }
@@ -359,16 +355,16 @@ fun SleepReport(s: Summary, night: NightRow, modifier: Modifier = Modifier) {
                 for (c in contributors) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(verticalAlignment = Alignment.Bottom) {
-                            Text(c.label, fontFamily = Obs.mono, fontSize = 13.sp, color = colors.ink)
+                            Text(c.label, fontFamily = Obs.ui, fontSize = 13.sp, color = colors.ink)
                             Spacer(Modifier.weight(1f))
                             Text(
                                 "${c.score}",
-                                fontFamily = Obs.mono, fontSize = 15.sp,
+                                fontFamily = Obs.ui, fontSize = 15.sp,
                                 fontWeight = FontWeight.Medium, color = colors.ink,
                             )
                             Text(
                                 "  ·  ${(c.weight * 100).roundToInt()}% of score",
-                                fontFamily = Obs.mono, fontSize = 11.sp, color = colors.muted,
+                                fontFamily = Obs.ui, fontSize = 11.sp, color = colors.muted,
                             )
                         }
                         // Bar: filled proportion of the component score, on a hairline
@@ -384,7 +380,7 @@ fun SleepReport(s: Summary, night: NightRow, modifier: Modifier = Modifier) {
                         }
                         Text(
                             c.caption,
-                            fontFamily = Obs.mono, fontSize = 11.sp, color = colors.muted,
+                            fontFamily = Obs.ui, fontSize = 11.sp, color = colors.muted,
                         )
                     }
                 }
@@ -527,8 +523,8 @@ fun ActivityReport(s: Summary, day: String, modifier: Modifier = Modifier) {
         Rule("waking day")
         MetProfile(timeline)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(timeline.startCaption, fontFamily = Obs.mono, fontSize = 10.sp, color = colors.ink2)
-            Text(timeline.endCaption, fontFamily = Obs.mono, fontSize = 10.sp, color = colors.ink2)
+            Text(timeline.startCaption, fontFamily = Obs.ui, fontSize = 10.sp, color = colors.ink2)
+            Text(timeline.endCaption, fontFamily = Obs.ui, fontSize = 10.sp, color = colors.ink2)
         }
 
         val points = timeline.points.map { it.met }
@@ -614,7 +610,7 @@ fun Segmented(options: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit
                         RoundedCornerShape(6.dp),
                     )
                     .padding(horizontal = 10.dp, vertical = 5.dp),
-                fontFamily = Obs.mono,
+                fontFamily = Obs.ui,
                 fontSize = 12.sp,
                 fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
                 color = if (selected) colors.ink else colors.muted,

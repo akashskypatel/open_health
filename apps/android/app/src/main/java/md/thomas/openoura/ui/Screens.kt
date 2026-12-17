@@ -59,7 +59,7 @@ fun Sheet(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
             Text(
                 "‹ back",
                 modifier = Modifier.clickable(onClick = onBack),
-                fontFamily = Obs.mono,
+                fontFamily = Obs.ui,
                 fontSize = 13.sp,
                 color = colors.ink2,
             )
@@ -93,10 +93,10 @@ fun AllDaysScreen(s: Summary, onOpenDay: (String) -> Unit, onBack: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(day, fontFamily = Obs.mono, fontSize = 13.sp, color = colors.ink)
+                        Text(day, fontFamily = Obs.ui, fontSize = 13.sp, color = colors.ink)
                         Text(
                             night?.timeInBedLabel() ?: "—",
-                            fontFamily = Obs.mono,
+                            fontFamily = Obs.ui,
                             fontSize = 13.sp,
                             color = colors.ink2,
                         )
@@ -106,13 +106,13 @@ fun AllDaysScreen(s: Summary, onOpenDay: (String) -> Unit, onBack: () -> Unit) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         Text(
                             "${fmtSteps(daily?.steps)} steps",
-                            fontFamily = Obs.mono,
+                            fontFamily = Obs.ui,
                             fontSize = 11.sp,
                             color = colors.muted,
                         )
                         Text(
                             "${fmt(daily?.activeKcal)} kcal",
-                            fontFamily = Obs.mono,
+                            fontFamily = Obs.ui,
                             fontSize = 11.sp,
                             color = colors.muted,
                         )
@@ -161,13 +161,13 @@ fun VitalTrendScreen(s: Summary, kind: VitalKind, onBack: () -> Unit) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
                     fmt(points.lastOrNull()?.value, kind.decimals),
-                    fontFamily = Obs.mono,
+                    fontFamily = Obs.ui,
                     fontSize = 30.sp,
                     fontWeight = FontWeight.Medium,
                     color = colors.ink,
                 )
                 Spacer(Modifier.width(6.dp))
-                Text(kind.unit, fontFamily = Obs.mono, fontSize = 12.sp, color = colors.ink2)
+                Text(kind.unit, fontFamily = Obs.ui, fontSize = 12.sp, color = colors.ink2)
             }
             if (points.size > 1) {
                 Sparkline(
@@ -178,8 +178,8 @@ fun VitalTrendScreen(s: Summary, kind: VitalKind, onBack: () -> Unit) {
                     modifier = Modifier.height(160.dp),
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(points.first().date, fontFamily = Obs.mono, fontSize = 10.sp, color = colors.ink2)
-                    Text(points.last().date, fontFamily = Obs.mono, fontSize = 10.sp, color = colors.ink2)
+                    Text(points.first().date, fontFamily = Obs.ui, fontSize = 10.sp, color = colors.ink2)
+                    Text(points.last().date, fontFamily = Obs.ui, fontSize = 10.sp, color = colors.ink2)
                 }
                 val values = points.map { it.value }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -207,7 +207,7 @@ fun SleepDebtScreen(debt: SleepDebtSummary, onBack: () -> Unit) {
         ) {
             Text(
                 if (debt.valid) fmtMinutes(debt.debtMin) else "—",
-                fontFamily = Obs.mono,
+                fontFamily = Obs.ui,
                 fontSize = 34.sp,
                 fontWeight = FontWeight.Medium,
                 color = colors.debt(debt.state),
@@ -231,13 +231,13 @@ fun SleepDebtScreen(debt: SleepDebtSummary, onBack: () -> Unit) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(
                         debt.days.first().date,
-                        fontFamily = Obs.mono,
+                        fontFamily = Obs.ui,
                         fontSize = 10.sp,
                         color = colors.ink2,
                     )
                     Text(
                         debt.days.last().date,
-                        fontFamily = Obs.mono,
+                        fontFamily = Obs.ui,
                         fontSize = 10.sp,
                         color = colors.ink2,
                     )
@@ -359,7 +359,7 @@ fun ProfileScreen(
             )
             Rule("you")
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("units", fontFamily = Obs.mono, fontSize = 13.sp, color = colors.ink2)
+                Text("units", fontFamily = Obs.ui, fontSize = 13.sp, color = colors.ink2)
                 Spacer(Modifier.weight(1f))
                 Segmented(
                     options = listOf("metric", "imperial"),
@@ -368,7 +368,7 @@ fun ProfileScreen(
                 )
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("sex", fontFamily = Obs.mono, fontSize = 13.sp, color = colors.ink2)
+                Text("sex", fontFamily = Obs.ui, fontSize = 13.sp, color = colors.ink2)
                 Spacer(Modifier.weight(1f))
                 Segmented(
                     options = listOf("M", "F", "O"),
@@ -400,7 +400,7 @@ fun ProfileScreen(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "write ring data to Health Connect",
-                    fontFamily = Obs.mono,
+                    fontFamily = Obs.ui,
                     fontSize = 13.sp,
                     color = colors.ink2,
                     modifier = Modifier.weight(1f),
@@ -413,7 +413,7 @@ fun ProfileScreen(
             }
             ActionRow("Remove Open Oura records from Health Connect", onRemoveHealthSamples)
             healthNote?.let {
-                Text(it, fontFamily = Obs.mono, fontSize = 11.sp, color = colors.ink2)
+                Text(it, fontFamily = Obs.ui, fontSize = 11.sp, color = colors.ink2)
             }
         }
     }
@@ -423,11 +423,11 @@ fun ProfileScreen(
 private fun NumberField(label: String, value: String, unit: String, onChange: (String) -> Unit) {
     val colors = Obs.colors
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, fontFamily = Obs.mono, fontSize = 13.sp, color = colors.ink2)
+        Text(label, fontFamily = Obs.ui, fontSize = 13.sp, color = colors.ink2)
         Spacer(Modifier.weight(1f))
         NumberInput(value, Modifier.width(70.dp), onChange)
         Spacer(Modifier.width(8.dp))
-        Text(unit, fontFamily = Obs.mono, fontSize = 11.sp, color = colors.muted)
+        Text(unit, fontFamily = Obs.ui, fontSize = 11.sp, color = colors.muted)
     }
 }
 
@@ -441,15 +441,15 @@ private fun HeightImperialField(
 ) {
     val colors = Obs.colors
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("height", fontFamily = Obs.mono, fontSize = 13.sp, color = colors.ink2)
+        Text("height", fontFamily = Obs.ui, fontSize = 13.sp, color = colors.ink2)
         Spacer(Modifier.weight(1f))
         NumberInput(feet, Modifier.width(46.dp), onChangeFeet)
         Spacer(Modifier.width(6.dp))
-        Text("ft", fontFamily = Obs.mono, fontSize = 11.sp, color = colors.muted)
+        Text("ft", fontFamily = Obs.ui, fontSize = 11.sp, color = colors.muted)
         Spacer(Modifier.width(10.dp))
         NumberInput(inches, Modifier.width(46.dp), onChangeInches)
         Spacer(Modifier.width(6.dp))
-        Text("in", fontFamily = Obs.mono, fontSize = 11.sp, color = colors.muted)
+        Text("in", fontFamily = Obs.ui, fontSize = 11.sp, color = colors.muted)
     }
 }
 
@@ -462,7 +462,7 @@ private fun NumberInput(value: String, modifier: Modifier, onChange: (String) ->
         onValueChange = { new -> onChange(new.filter { it.isDigit() || it == '.' }) },
         singleLine = true,
         textStyle = TextStyle(
-            fontFamily = Obs.mono,
+            fontFamily = Obs.ui,
             fontSize = 15.sp,
             color = colors.ink,
         ),
@@ -483,7 +483,7 @@ internal fun ActionRow(label: String, onClick: () -> Unit) {
             .clickable(onClick = onClick)
             .background(colors.rule.copy(alpha = 0.3f), RoundedCornerShape(6.dp))
             .padding(horizontal = 12.dp, vertical = 10.dp),
-        fontFamily = Obs.mono,
+        fontFamily = Obs.ui,
         fontSize = 13.sp,
         color = colors.ink,
     )

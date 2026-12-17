@@ -152,7 +152,7 @@ fun SyncScreen(ring: RingSync, onBack: () -> Unit, onSynced: () -> Unit) {
                     if (isValidRingKey(key)) RingKeyStore.save(context, key)
                 },
                 singleLine = true,
-                textStyle = TextStyle(fontFamily = Obs.mono, fontSize = 14.sp, color = colors.ink),
+                textStyle = TextStyle(fontFamily = Obs.ui, fontSize = 14.sp, color = colors.ink),
                 cursorBrush = SolidColor(colors.ink),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -163,7 +163,7 @@ fun SyncScreen(ring: RingSync, onBack: () -> Unit, onSynced: () -> Unit) {
                 if (key.isEmpty()) "32 hex characters, exported from the phone that onboarded this ring."
                 else if (isValidRingKey(key)) "Looks like a valid key."
                 else "A ring key is exactly 32 hex characters — this one is ${key.length}.",
-                fontFamily = Obs.mono,
+                fontFamily = Obs.ui,
                 fontSize = 11.sp,
                 color = if (key.isEmpty() || isValidRingKey(key)) colors.muted else colors.bad,
             )
@@ -184,7 +184,7 @@ fun SyncScreen(ring: RingSync, onBack: () -> Unit, onSynced: () -> Unit) {
                 Text(it, fontFamily = Obs.prose, fontSize = 13.sp, color = colors.bad)
             }
             if (ring.status.isNotEmpty()) {
-                Text(ring.status, fontFamily = Obs.mono, fontSize = 12.sp, color = colors.ink2)
+                Text(ring.status, fontFamily = Obs.ui, fontSize = 12.sp, color = colors.ink2)
             }
             ring.lastSummary?.let { report ->
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -206,7 +206,7 @@ fun SyncScreen(ring: RingSync, onBack: () -> Unit, onSynced: () -> Unit) {
                 color = colors.muted,
             )
             exportNote?.let {
-                Text(it, fontFamily = Obs.mono, fontSize = 11.sp, color = colors.ink2)
+                Text(it, fontFamily = Obs.ui, fontSize = 11.sp, color = colors.ink2)
             }
             ActionRow("Merge database backup…") { pickDatabase.launch(arrayOf("*/*")) }
             Text(
@@ -218,7 +218,7 @@ fun SyncScreen(ring: RingSync, onBack: () -> Unit, onSynced: () -> Unit) {
                 color = colors.muted,
             )
             importNote?.let {
-                Text(it, fontFamily = Obs.mono, fontSize = 11.sp, color = colors.ink2)
+                Text(it, fontFamily = Obs.ui, fontSize = 11.sp, color = colors.ink2)
             }
 
             Rule("danger zone")
@@ -246,7 +246,7 @@ fun SyncScreen(ring: RingSync, onBack: () -> Unit, onSynced: () -> Unit) {
                 if (crashes.isNotEmpty()) {
                     Text(
                         "${crashes.size} previous crash log(s) retained; 'copy all' includes them.",
-                        fontFamily = Obs.mono,
+                        fontFamily = Obs.ui,
                         fontSize = 11.sp,
                         color = colors.bad,
                     )
@@ -259,7 +259,7 @@ fun SyncScreen(ring: RingSync, onBack: () -> Unit, onSynced: () -> Unit) {
                         .background(colors.rule.copy(alpha = 0.25f), RoundedCornerShape(6.dp))
                         .padding(10.dp)
                         .verticalScroll(rememberScrollState()),
-                    fontFamily = Obs.mono,
+                    fontFamily = Obs.ui,
                     fontSize = 10.sp,
                     color = colors.ink2,
                 )
@@ -277,7 +277,7 @@ private fun ActionRowInline(label: String, onClick: () -> Unit) {
             .clickable(onClick = onClick)
             .background(colors.rule.copy(alpha = 0.3f), RoundedCornerShape(6.dp))
             .padding(horizontal = 12.dp, vertical = 6.dp),
-        fontFamily = Obs.mono,
+        fontFamily = Obs.ui,
         fontSize = 12.sp,
         color = colors.ink,
     )
