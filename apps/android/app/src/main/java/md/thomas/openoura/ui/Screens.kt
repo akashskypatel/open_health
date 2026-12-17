@@ -95,13 +95,14 @@ fun AllDaysScreen(s: Summary, onOpenDay: (String) -> Unit, onBack: () -> Unit) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(day, fontFamily = Obs.mono, fontSize = 13.sp, color = colors.ink)
                         Text(
-                            fmtHours(night?.inBedH),
+                            night?.timeInBedLabel() ?: "—",
                             fontFamily = Obs.mono,
                             fontSize = 13.sp,
                             color = colors.ink2,
                         )
                     }
-                    night?.stages?.takeIf { it.size > 1 }?.let { Hypnogram(it, height = 26.dp) }
+                    night?.scoreOutOf100?.let { ObsStat("sleep score", "$it/100", colors.chart) }
+                    night?.timeline?.takeIf { it.size > 1 }?.let { Hypnogram(it, height = 26.dp) }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         Text(
                             "${fmtSteps(daily?.steps)} steps",

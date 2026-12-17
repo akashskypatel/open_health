@@ -44,8 +44,7 @@ import kotlin.math.roundToInt
 
 // Full-page, research-grade sleep & activity reports — the Android counterpart to
 // apps/ios/OuraApp/Reports.swift and the web dashboard's `sleepReport`/`activityReport`.
-// The raw per-night signal series arrive from build_summary (NightRow.series); the
-// hypnogram is the on-device SleepNet output (NightRow.stages, `full` flavor).
+
 
 /** A big mono datum with a tiny uppercase caption — the readout atom. */
 @Composable
@@ -125,12 +124,15 @@ fun DayReportScreen(
 @Composable
 fun SleepReport(s: Summary, night: NightRow, modifier: Modifier = Modifier) {
     val colors = Obs.colors
-    val smoothed = remember(night) { night.stages?.takeIf { it.size > 1 }?.let { Sleep.smooth(it, 5) } }
-    val metrics = remember(night, smoothed) {
-        smoothed?.let { Sleep.metrics(it, (night.inBedH ?: 0.0) * 3600) }
+    val times = remember(night) { night.sleepTimes }
+    val stages = remember(night) { night.reportStages() }
+    val metrics = remember(night, stages) {
+        stages?.takeIf { codes -> codes.all { it in 1..4 } }?.let {
+            Sleep.metrics(it, if (times != null) it.size * 30.0 else (night.inBedH ?: 0.0) * 3600)
+        }
     }
-    val autonomic = remember(night, smoothed) {
-        smoothed?.let {
+    val autonomic = remember(night, stages) {
+        stages?.let {
             Sleep.autonomic(
                 hr = night.series?.hr ?: emptyList(),
                 hrv = night.series?.hrv ?: emptyList(),
@@ -140,35 +142,44 @@ fun SleepReport(s: Summary, night: NightRow, modifier: Modifier = Modifier) {
     }
 
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        val asleep = times?.let { durationLabel(it.asleep) } ?: fmtMinutes(metrics?.asleepMin)
         ReadoutRow(
             listOf(
-                fmtHours(night.inBedH) to "in bed",
-                fmtMinutes(metrics?.asleepMin) to "asleep",
+                (night.scoreOutOf100?.let { "$it/100" } ?: "—") to "sleep score",
+                asleep to "asleep",
                 (night.efficiency?.let { "${it.roundToInt()}%" } ?: "—") to "efficiency",
-                (night.start ?: "—") to "bedtime",
             )
         )
-
-        if (smoothed != null) {
-            Rule("polysomnograph")
+        ObsStat("time in bed", "${night.start ?: "—"} – ${night.end ?: "—"}  ·  ${night.timeInBedLabel()}")
+        if (stages != null) {
+            Rule("sleep stages")
+            StageBar(night.deepPct, night.lightPct, night.remPct, night.wakePct)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                fun stageText(seconds: Int?, percent: Double?): String {
+                    val duration = seconds?.let(::durationLabel) ?: return pct(percent)
+                    return if (percent == null) duration else "$duration  ·  ${pct(percent)}"
+                }
+                ObsStat("REM", stageText(times?.rem, night.remPct), colors.stage(3))
+                ObsStat("Light", stageText(times?.light, night.lightPct), colors.stage(2))
+                ObsStat("Deep", stageText(times?.deep, night.deepPct), colors.stage(1))
+                ObsStat("Awake", stageText(times?.awake, night.wakePct), colors.stage(4))
+                if (times != null && times.unclassified > 0) {
+                    ObsStat("Unclassified", durationLabel(times.unclassified))
+                }
+                ObsStat("Restless sleep", night.restlessSeconds?.let(::durationLabel) ?: "—")
+            }
+            Text(
+                "Restless sleep counts recorded movement during sleep. It overlaps the sleep stages." +
+                    if (times != null && times.unclassified > 0) {
+                        " Gaps show missing data. Percentages use classified time."
+                    } else "",
+                fontFamily = Obs.prose, fontSize = 13.sp, color = colors.muted,
+            )
+            Rule("overnight signals")
             Polysomnograph(night)
             StageLegend()
-            StageBar(night.deepPct, night.lightPct, night.remPct, night.wakePct)
-            ReadoutRow(
-                listOf(
-                    pct(night.deepPct) to "deep",
-                    pct(night.lightPct) to "light",
-                    pct(night.remPct) to "rem",
-                    pct(night.wakePct) to "awake",
-                )
-            )
         } else {
-            // The model-free (`lite`) build has no hypnogram — say so rather than
-            // rendering an empty chart frame.
-            EmptyNote(
-                "Sleep staging needs the on-device model build. The raw signals below still " +
-                    "come from the shared core."
-            )
+            EmptyNote("Sleep staging needs more overnight heartbeat, motion and temperature data.")
             night.series?.let { if (it.hr.size > 1) Polysomnograph(night) }
         }
 
@@ -363,6 +374,23 @@ fun EmptyNote(text: String, modifier: Modifier = Modifier) {
     )
 }
 
+internal fun durationLabel(seconds: Int): String {
+    val hours = seconds / 3600
+    val minutes = seconds / 60 % 60
+    val rest = seconds % 60
+    return listOfNotNull(
+        if (hours > 0) "${hours}h" else null,
+        if (minutes > 0 || seconds == 0) "${minutes}m" else null,
+        if (rest > 0) "${rest}s" else null,
+    ).joinToString(" ")
+}
+
+internal fun NightRow.timeInBedLabel(): String {
+    val startTime = startDs ?: return fmtHours(inBedH)
+    val endTime = endDs ?: return fmtHours(inBedH)
+    return if (endTime > startTime) fmtMinutes((endTime - startTime) / 600.0) else fmtHours(inBedH)
+}
+
 private fun pct(v: Double?): String = v?.let { "${it.roundToInt()}%" } ?: "—"
 
 internal fun fmtSteps(steps: Double?): String {
@@ -382,7 +410,7 @@ internal fun fmtKm(metres: Double?): String {
 internal fun sleepInterpretation(night: NightRow, m: md.thomas.openoura.data.SleepMetrics): List<String> {
     val out = ArrayList<String>()
     out.add(
-        "You were in bed for ${fmtHours(night.inBedH)} and asleep for ${fmtMinutes(m.asleepMin)}, " +
+        "You were in bed for ${night.timeInBedLabel()} and asleep for ${fmtMinutes(m.asleepMin)}, " +
             "falling asleep in ${fmtMinutes(m.solMin)}."
     )
     m.remLatencyMin?.let {

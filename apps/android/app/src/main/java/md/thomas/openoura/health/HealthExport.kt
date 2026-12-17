@@ -110,7 +110,7 @@ object HealthExport {
 
             // One in-bed session per night, with the hypnogram as its stages when the
             // on-device model produced one.
-            val stages = night.stages?.takeIf { it.size > 1 }?.let { codes ->
+            val stages = night.timeline?.takeIf { it.size > 1 }?.let { codes ->
                 runLengthStages(codes, start, end)
             } ?: emptyList()
 
@@ -264,7 +264,7 @@ object HealthExport {
     internal fun fingerprint(s: Summary): String = buildString {
         append(s.nights.size).append('|')
         append(s.nights.lastOrNull()?.startDs ?: 0).append('|')
-        append(s.nights.count { (it.stages?.size ?: 0) > 1 }).append('|')
+        append(s.nights.count { it.hasHypnogram }).append('|')
         append(s.activityDaily.size).append('|')
         append(s.workouts.size).append('|')
         append(s.activityDaily.keys.maxOrNull() ?: "")
@@ -327,7 +327,8 @@ private fun runLengthStages(
                     1 -> SleepSessionRecord.STAGE_TYPE_DEEP
                     2 -> SleepSessionRecord.STAGE_TYPE_LIGHT
                     3 -> SleepSessionRecord.STAGE_TYPE_REM
-                    else -> SleepSessionRecord.STAGE_TYPE_AWAKE
+                    4 -> SleepSessionRecord.STAGE_TYPE_AWAKE
+                    else -> SleepSessionRecord.STAGE_TYPE_UNKNOWN
                 },
             )
         )

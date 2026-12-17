@@ -36,7 +36,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import md.thomas.openoura.data.NightRow
-import md.thomas.openoura.data.Sleep
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -205,6 +204,11 @@ private fun HypnoCanvas(stages: List<Int>, colors: ObsColors) {
             val code = stages[i]
             var j = i
             while (j < n && stages[j] == code) j++
+            if (code !in 1..4) {
+                prev = null
+                i = j
+                continue
+            }
             val x1 = xOf(i)
             val x2 = xOf(min(j, n - 1))
             val y = yOf(lvl(code))
@@ -262,8 +266,8 @@ private fun SignalCanvas(s: SignalLane, ruleColor: Color) {
 
 private fun buildLanes(night: NightRow, chart: Color): List<Lane> {
     val out = ArrayList<Lane>()
-    night.stages?.takeIf { it.size > 1 }?.let {
-        out.add(Lane("Hypnogram", "", null, Sleep.smooth(it, 5)))
+    night.reportStages()?.let {
+        out.add(Lane("Hypnogram", "", null, it))
     }
     fun sig(label: String, unit: String, v: List<Double>?, dp: Int = 0, span: List<Double>? = null) {
         if (v == null || v.size <= 1) return
@@ -335,5 +339,6 @@ internal fun stageName(c: Int): String = when (c) {
     1 -> "Deep"
     2 -> "Light"
     3 -> "REM"
-    else -> "Awake"
+    4 -> "Awake"
+    else -> "Unscored"
 }

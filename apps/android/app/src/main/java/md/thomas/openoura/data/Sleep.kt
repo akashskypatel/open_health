@@ -7,16 +7,24 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 
-// ── science: hypnogram-derived metrics (mirror of oura-summary sleep_metrics) ──
-//
-// The clinical sleep metrics and sleep debt are computed in THREE places and must stay
-// identical: Rust (`oura-summary` sleep_metrics / smooth_stages / count_bouts /
-// count_periods / sleep_debt_summary / sleep_need_s) for the web, Swift
-// (apps/ios/OuraApp/Reports.swift `Sleep.*` / `Summary.stagedSleepDebt`) for iOS, and
-// here for Android. Android — like iOS — runs build_summary with NoModelRunner, so the
-// FFI leaves `stages_full`/`metrics`/`autonomic` empty and we recompute from the
-// on-device SleepNet hypnogram. If you change a smoothing window or a metric
-// definition, change all three. See docs/clients.md.
+data class SleepTimes(
+    val deep: Int,
+    val light: Int,
+    val rem: Int,
+    val awake: Int,
+    val unclassified: Int,
+) {
+    val asleep: Int get() = deep + light + rem
+
+    companion object {
+        fun from(stages: List<Int>): SleepTimes? {
+            val seconds = IntArray(5)
+            for (code in stages) seconds[if (code in 1..4) code else 0] += 30
+            if (seconds[0] == stages.size * 30) return null
+            return SleepTimes(seconds[1], seconds[2], seconds[3], seconds[4], seconds[0])
+        }
+    }
+}
 
 /** Swift's `Double.rounded()` — round half away from zero, not Kotlin's default. */
 internal fun rnd(x: Double): Double = if (x < 0) -floor(-x + 0.5) else floor(x + 0.5)
@@ -214,10 +222,12 @@ fun Summary.stagedSleepDebt(): SleepDebtSummary? {
     val defaultNeedS = 8.0 * 3600.0
     val byDay = HashMap<String, Double>()
     for (n in nights) {
-        val st = n.stages ?: continue
+        val st = n.timeline ?: continue
         if (st.size <= 1) continue
         val day = wakeYmd(n) ?: continue
-        val actual = Sleep.asleepS(Sleep.smooth(st, 5), (n.inBedH ?: 0.0) * 3600).toDouble()
+        if (st.any { it !in 1..4 }) continue
+        val actual = n.sleepTimes?.asleep?.toDouble()
+            ?: Sleep.asleepS(Sleep.smooth(st, 5), (n.inBedH ?: 0.0) * 3600).toDouble()
         if (actual > 0) byDay[day] = (byDay[day] ?: 0.0) + actual
     }
     val anchor = byDay.keys.maxOrNull() ?: return null

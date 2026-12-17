@@ -43,6 +43,7 @@ import kotlinx.coroutines.launch
 import md.thomas.openoura.ble.BlePermissions
 import md.thomas.openoura.ble.RingSync
 import md.thomas.openoura.diag.Diagnostics
+import md.thomas.openoura.store.DatabaseExport
 import md.thomas.openoura.store.DatabaseImport
 import md.thomas.openoura.store.RingKeyStore
 import md.thomas.openoura.store.isValidRingKey
@@ -59,6 +60,7 @@ fun SyncScreen(ring: RingSync, onBack: () -> Unit, onSynced: () -> Unit) {
     var showDiagnostics by remember { mutableStateOf(false) }
     var permissionNote by remember { mutableStateOf<String?>(null) }
     var importNote by remember { mutableStateOf<String?>(null) }
+    var exportNote by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     // Merge a database backup (e.g. from the desktop `oura` CLI) into the live store.
@@ -84,6 +86,25 @@ fun SyncScreen(ring: RingSync, onBack: () -> Unit, onSynced: () -> Unit) {
             }
             importNote = note
             if (note.startsWith("merged")) onSynced()
+        }
+    }
+
+    // Export the live database to a file the user picks (e.g. Downloads) so it can be
+    // moved off the device. VACUUM INTO gives one consistent copy — see DatabaseExport.
+    val createDatabase = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        if (ring.busy) {
+            exportNote = "can't export while a sync is running — wait for it to finish"
+            return@rememberLauncherForActivityResult
+        }
+        exportNote = "exporting…"
+        scope.launch {
+            exportNote = when (val result = DatabaseExport.exportTo(context, uri)) {
+                is DatabaseExport.Result.Exported -> "exported ${formatBytes(result.bytes)}"
+                is DatabaseExport.Result.Failed -> "export failed: ${result.message}"
+            }
         }
     }
 
@@ -174,7 +195,19 @@ fun SyncScreen(ring: RingSync, onBack: () -> Unit, onSynced: () -> Unit) {
                 }
             }
 
-            Rule("import backup")
+            Rule("database backup")
+            ActionRow("Export database…") { createDatabase.launch("oura-export.db") }
+            Text(
+                "Writes a clean, single-file copy of the database on this phone — your ring " +
+                    "records, not the ring key. Save it somewhere you can reach (e.g. Downloads), " +
+                    "then move it off the device.",
+                fontFamily = Obs.prose,
+                fontSize = 12.sp,
+                color = colors.muted,
+            )
+            exportNote?.let {
+                Text(it, fontFamily = Obs.mono, fontSize = 11.sp, color = colors.ink2)
+            }
             ActionRow("Merge database backup…") { pickDatabase.launch(arrayOf("*/*")) }
             Text(
                 "Adds records from a backup file (e.g. exported from the desktop app) into the " +
@@ -279,4 +312,11 @@ private fun copyDiagnostics(context: Context) {
     }
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     cm.setPrimaryClip(ClipData.newPlainText("open oura diagnostics", text))
+}
+
+/** Human-readable size for the export status line. */
+private fun formatBytes(bytes: Long): String = when {
+    bytes >= 1_000_000 -> "%.1f MB".format(bytes / 1_000_000.0)
+    bytes >= 1_000 -> "%.0f KB".format(bytes / 1_000.0)
+    else -> "$bytes B"
 }

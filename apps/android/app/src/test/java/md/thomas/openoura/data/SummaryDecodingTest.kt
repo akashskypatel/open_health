@@ -12,6 +12,33 @@ import org.junit.Test
 class SummaryDecodingTest {
 
     @Test
+    fun `full resolution stages keep gaps separate from wake and movement overlaps sleep`() {
+        val input = """{"nights":[{"stages":[4,4],"stages_full":[0,1,2,2,3,4],
+            "restless_s":17,"sleep_score":{"score":83.0,"components":[]}}]}"""
+        val night = SummaryJson.decodeFromString<Summary>(input).nights.single()
+        assertEquals(83, night.scoreOutOf100)
+        assertEquals(listOf(0, 1, 2, 2, 3, 4), night.reportStages())
+        val times = requireNotNull(night.sleepTimes)
+        assertEquals(30, times.deep)
+        assertEquals(60, times.light)
+        assertEquals(30, times.rem)
+        assertEquals(120, times.asleep)
+        assertEquals(30, times.awake)
+        assertEquals(30, times.unclassified)
+        assertEquals(17, night.restlessSeconds)
+        assertEquals(180, times.asleep + times.awake + times.unclassified)
+    }
+
+    @Test
+    fun `a missing or downsampled hypnogram cannot supply durations`() {
+        assertEquals(null, NightRow(stages = listOf(1, 2, 3, 4)).sleepTimes)
+        assertEquals(null, NightRow(fullStages = listOf(0, 0)).sleepTimes)
+        assertEquals(null, NightRow().scoreOutOf100)
+        assertEquals(0, NightRow(sleepScore = SleepScore(0.0)).scoreOutOf100)
+    }
+
+
+    @Test
     fun `decodes the summary shape produced by build_summary`() {
         val json = """
         {

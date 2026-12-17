@@ -63,7 +63,7 @@ fun TodayCard(
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                 Text(
-                    fmtHours(night?.inBedH),
+                    night?.timeInBedLabel() ?: "—",
                     fontFamily = Obs.mono,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Medium,
@@ -81,7 +81,9 @@ fun TodayCard(
                     )
                 }
             }
-            val stages = night?.stages
+            night?.scoreOutOf100?.let { ObsStat("sleep score", "$it/100", colors.chart) }
+            night?.sleepTimes?.let { ObsStat("time asleep", durationLabel(it.asleep)) }
+            val stages = night?.timeline
             if (stages != null && stages.size > 1) {
                 Hypnogram(stages, height = 34.dp)
             } else if (night?.efficiency != null) {

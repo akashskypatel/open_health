@@ -58,9 +58,12 @@ object ModelPipeline {
 
         if (readErr == null && events.isNotEmpty()) {
             val clock = EventStore.RingClock(events)
-            val rSleep = SleepStaging.run(context, base.nights, events, clock, progress)
-            staged = rSleep.staged
-            sleepErr = rSleep.error
+            val unstaged = base.nights.filterNot { it.hasHypnogram }
+            if (unstaged.isNotEmpty()) {
+                val rSleep = SleepStaging.run(context, unstaged, events, clock, progress)
+                staged = rSleep.staged
+                sleepErr = rSleep.error
+            }
 
             val rAct = ActivityModel.run(context, profile, events, clock, progress)
             workouts = rAct.sessions
@@ -92,6 +95,7 @@ object ModelPipeline {
         // transient read failure can't strip hypnograms that were already on screen.
         if (sleepErr != null && staged.isEmpty() && previous != null) {
             staged = previous.nights.mapNotNull { night ->
+                if (night.fullStages != null) return@mapNotNull null
                 val sds = night.startDs ?: return@mapNotNull null
                 val stages = night.stages?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
                 sds.toString() to stages
@@ -102,6 +106,7 @@ object ModelPipeline {
         // bedtime start_ds so two sleeps on one calendar day don't collide.
         s = s.copy(
             nights = s.nights.map { night ->
+                if (night.hasHypnogram) return@map night
                 val stages = night.startDs?.let { staged[it.toString()] }
                 if (stages.isNullOrEmpty()) return@map night
                 val total = stages.size.toDouble()
@@ -109,6 +114,7 @@ object ModelPipeline {
                 val asleep = total - stages.count { it == 4 }
                 night.copy(
                     stages = stages,
+                    fullStages = stages,
                     deepPct = pct(1),
                     lightPct = pct(2),
                     remPct = pct(3),

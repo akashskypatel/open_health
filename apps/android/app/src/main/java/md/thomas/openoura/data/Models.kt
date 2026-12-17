@@ -60,6 +60,9 @@ data class NightSeries(
 )
 
 @Serializable
+data class SleepScore(val score: Double? = null)
+
+@Serializable
 data class NightRow(
     val date: String? = null,
     val ymd: String? = null,
@@ -75,8 +78,9 @@ data class NightRow(
     val rhr: Double? = null,
     @SerialName("skin_temp") val skinTemp: Double? = null,
     @SerialName("spo2_mean") val spo2Mean: Double? = null,
-    // model-derived (present once the hypnogram runner is wired): per-30s stage codes
-    // 1=deep 2=light 3=rem 4=wake, the stage percentages, and efficiency.
+    @SerialName("sleep_score") val sleepScore: SleepScore? = null,
+    @SerialName("restless_s") val restlessSeconds: Int? = null,
+    @SerialName("stages_full") val fullStages: List<Int>? = null,
     @SerialName("deep_pct") val deepPct: Double? = null,
     @SerialName("light_pct") val lightPct: Double? = null,
     @SerialName("rem_pct") val remPct: Double? = null,
@@ -86,7 +90,14 @@ data class NightRow(
     val series: NightSeries? = null,
 ) {
     val id: String get() = (date ?: "") + (start ?: "")
-    val hasHypnogram: Boolean get() = (stages?.size ?: 0) > 1
+    val timeline: List<Int>? get() = fullStages?.takeIf { it.isNotEmpty() } ?: stages
+    val hasHypnogram: Boolean get() = (timeline?.size ?: 0) > 1
+    val scoreOutOf100: Int? get() = sleepScore?.score?.takeIf { it in 0.0..100.0 }?.toInt()
+    val sleepTimes: SleepTimes? get() = fullStages?.let { SleepTimes.from(it) }
+
+    fun reportStages(): List<Int>? = timeline?.takeIf { it.size > 1 }?.let {
+        if (fullStages != null) it else Sleep.smooth(it, 5)
+    }
 }
 
 @Serializable

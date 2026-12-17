@@ -164,14 +164,20 @@ which is why Oura's own app has no per-night HRV trend either.
 
 ### Android-only additions (not yet on iOS or web)
 
-- **Database import (merge)** — `SyncScreen`'s "Merge database backup…" picks a backup
-  file (e.g. one exported from the desktop `oura` CLI) and merges it into the live store
-  via `merge_database` (oura-core): additive `INSERT OR IGNORE` against the
+- **Database backup & restore** — `SyncScreen`'s "database backup" section carries both
+  halves. "Export database…" picks a destination (e.g. Downloads) and writes a clean
+  single-file copy of the live store via `backup_database` (oura-core): SQLite
+  `VACUUM INTO`, which folds the write-ahead log in — the raw `.db` alone can be missing
+  the newest events — into one consistent, defragmented file. Ring records only; the ring
+  key never leaves the Keystore. "Merge database backup…" picks a backup file (e.g. one
+  exported from the desktop `oura` CLI) and merges it into the live store via
+  `merge_database` (oura-core): additive `INSERT OR IGNORE` against the
   `UNIQUE(serial, tag, ring_timestamp, body)` key, so rows both stores saw are skipped,
   nothing is deleted, and an existing store's `sync_state` cursor is never moved — the
   next ring sync resumes where it left off. A fresh store (no DB yet) adopts the backup's
-  cursor, since there is no local progress to preserve. iOS has the export half
-  (`backup_database`) but no import; the web reads the desktop DB directly and needs none.
+  cursor, since there is no local progress to preserve. iOS has its own export ("Export
+  data", `export_database` — the SQLite page-backup API) and a replace-style restore, but
+  no additive merge; the web reads the desktop DB directly and needs none.
 - **Imperial profile units** — the profile editor's metric/imperial toggle switches height
   (cm ↔ ft+in) and weight (kg ↔ lb) together; the choice persists in `Prefs`. Storage stays
   metric (`Profile.heightM` / `weight_kg`, which the Rust summary reads), so the toggle is

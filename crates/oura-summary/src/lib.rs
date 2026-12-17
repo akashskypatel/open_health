@@ -16,6 +16,7 @@ pub mod hourly_hr;
 pub mod research_export;
 pub mod ring_time;
 pub mod sleep_score;
+mod sleep_stages;
 pub mod symptoms;
 
 /// An unanchored ring-clock epoch at least this long is worth a warning.
@@ -532,6 +533,7 @@ fn nightly_skin_temp(temps_c: &[f64]) -> Option<f64> {
 // ── per-night signal accumulation ────────────────────────────────────────────
 #[derive(Default)]
 struct Night {
+    staging_indices: Vec<usize>,
     start_ds: i64,
     end_ds: i64,
     raw_start_ds: i64,
@@ -2318,13 +2320,16 @@ pub fn build_summary(
             .min_by_key(|(_, nt)| (nt.captured_unix - captured_unix).abs())
             .map(|(idx, _)| idx)
     };
-    for (ds, tag, jstr, cu) in &events {
+    for (index, (ds, tag, jstr, cu)) in events.iter().enumerate() {
         if !is_dated(*ds, *cu) {
             continue;
         }
         let Some(idx) = find_night(*ds, *cu, &nights) else {
             continue;
         };
+        if matches!(*tag, 0x60 | 0x72 | 0x75) {
+            nights[idx].staging_indices.push(index);
+        }
         let n = name_of(*tag);
         let v: Value = match serde_json::from_str(jstr) {
             Ok(v) => v,
@@ -2498,7 +2503,13 @@ pub fn build_summary(
     let mut prior_main_rhr: Vec<(f64, f64)> = Vec::new();
     let mut prior_main_hrv: Vec<(f64, f64)> = Vec::new();
     for nt in &nights {
-        let hyp = hyps.get(&(nt.start_ds, nt.captured_unix));
+        let key = (nt.start_ds, nt.captured_unix);
+        let bundled = if hyps.contains_key(&key) {
+            None
+        } else {
+            sleep_stages::classify(nt, &events, &unix_s_at, &demo)
+        };
+        let hyp = hyps.get(&key).or(bundled.as_ref());
         let raw_stages: Vec<i64> = hyp
             .and_then(|h| h["stages"].as_array())
             .map(|s| s.iter().filter_map(|x| x.as_i64()).collect())
@@ -2509,12 +2520,13 @@ pub fn build_summary(
         // the N3 recovery, for the displayed hypnogram AND the derived metrics alike.
         let staging_source = hyp.and_then(|h| h["source"].as_str());
         let oura_stages = is_oura_staging(staging_source);
-        let mut full_stages = if oura_stages {
+        let preserve_stages = oura_stages || bundled.is_some();
+        let mut full_stages = if preserve_stages {
             raw_stages.clone()
         } else {
             smooth_stages(&raw_stages, 5)
         };
-        if !oura_stages
+        if !preserve_stages
             && !full_stages.is_empty()
             && !full_stages.contains(&1)
             && hyp.and_then(|h| h["deep_pct"].as_f64()).unwrap_or(0.0) == 0.0
@@ -2621,6 +2633,17 @@ pub fn build_summary(
         // Wall-clock start (unix s) of stages_full[0] when the stager reports it: NSSA
         // epochs sit on the 30 s grid floor30(bedtime start), not on start_ds.
         let stages_t0_unix = hyp.and_then(|h| h["stages_t0_unix"].as_f64());
+        let stage_origin = nt.start_ds + stages_t0_unix
+            .map(|t| ((t - start_unix) * 10.0).round() as i64)
+            .unwrap_or(0);
+        let restless = sleep_stages::restless_seconds(&full_stages, stage_origin, &nt.motion_t);
+        let scored_asleep_s = if bundled.is_some() {
+            full_stages.iter().filter(|&&c| (1..=3).contains(&c)).count() as i32 * 30
+        } else {
+            asleep_s
+        };
+        let score_available = complete_staging
+            || (bundled.is_some() && scored_asleep_s > 0 && coverage_pct.is_some_and(|p| p >= 90.0));
         let mut night_json = json!({
             "date": date_label(start_unix, tz),
             "ymd": ymd_label(start_unix, tz),
@@ -2656,6 +2679,7 @@ pub fn build_summary(
             "staging_source": staging_source,
             "staging_coverage_pct": coverage_pct,
             "staging_complete": complete_staging,
+            "restless_s": restless,
             "captured_unix": nt.captured_unix,
             // full-resolution hypnogram + aligned raw signals for the detail page's
             // stacked polysomnograph (empty arrays stay out of the way when absent).
@@ -2685,8 +2709,8 @@ pub fn build_summary(
             "autonomic": autonomic,
             // A score whose every threshold traces to a paper rather than to a fit
             // against Oura's own number. See `sleep_score`.
-            "sleep_score": if complete_staging { sleep_score::score_night(sleep_score::NightInput {
-                asleep_min: (asleep_s > 0).then(|| asleep_s as f64 / 60.0),
+            "sleep_score": if score_available { sleep_score::score_night(sleep_score::NightInput {
+                asleep_min: (scored_asleep_s > 0).then(|| scored_asleep_s as f64 / 60.0),
                 efficiency_pct: hyp.and_then(|h| h["efficiency_pct"].as_f64()),
                 onset_latency_min: metrics["sol_min"].as_f64(),
                 waso_min: metrics["waso_min"].as_f64(),
