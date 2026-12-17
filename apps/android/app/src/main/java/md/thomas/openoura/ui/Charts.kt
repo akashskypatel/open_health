@@ -467,9 +467,10 @@ fun stageSummaryRows(
 
 /**
  * The capture's line chart: thin ink polyline over a dashed mean baseline, mean pinned at
- * the left axis end on the baseline, max/min pinned at the right axis ends in label gray,
- * and a 12-hour time axis under. Gap windows break the line — nothing is interpolated
- * across missing data.
+ * the left axis end on the baseline (the dashes start past the pin so they never strike
+ * through the digits), max/min pinned at the right axis ends in label gray, and a 12-hour
+ * time axis under. Gap windows break the line — nothing is interpolated across missing
+ * data.
  */
 @Composable
 fun SignalChart(
@@ -497,9 +498,14 @@ fun SignalChart(
                     pad * size.height + (1f - ((v - vLo) / (vHi - vLo)).toFloat()) * ((1f - 2 * pad) * size.height)
                 stats?.let { st ->
                     val y = Y(st.mean)
+                    // Start the dashes past the mean pin: it sits TopStart with 4dp of
+                    // padding, and a 4-5 char 9.sp label reaches ~27dp at font scale 1
+                    // (~35dp at the common 130% accessibility scale) — 36dp clears it so
+                    // the baseline never strikes through the digits.
+                    val dashStart = 36.dp.toPx()
                     drawLine(
                         colors.muted.copy(alpha = 0.7f),
-                        Offset(inset, y),
+                        Offset(dashStart, y),
                         Offset(size.width - inset, y),
                         strokeWidth = 0.8f,
                         pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f, 4f)),

@@ -316,6 +316,9 @@ fun SleepReport(s: Summary, night: NightRow, modifier: Modifier = Modifier) {
             SleepStageLegend()
             night.series?.motion?.takeIf { it.size > 1 }?.let { motion ->
                 Spacer(Modifier.height(10.dp))
+                // Quiet caption in the polysomnograph's lane-label style, so the ridge
+                // isn't an unlabeled orphan strip.
+                Text("Movement", fontFamily = Obs.prose, fontSize = 10.sp, color = colors.muted)
                 MovementRidge(motion, height = 40.dp)
             }
             Spacer(Modifier.height(10.dp))
