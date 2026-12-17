@@ -143,7 +143,11 @@ fun RootScreen(
             item { IllnessCard(illness) }
         }
 
-        item { CardioCard(s.cardio, s.fitness) }
+        // Ticket 18: the cardiovascular card only appears when it would hold something
+        // besides its header; the lite build often carries just vo₂max or nothing.
+        if (cardioHasContent(s.cardio, s.fitness)) {
+            item { CardioCard(s.cardio, s.fitness) }
+        }
 
         if (days.size > 1) {
             item {
