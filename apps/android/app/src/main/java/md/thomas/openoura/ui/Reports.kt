@@ -41,7 +41,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import md.thomas.openoura.data.BreathDisturbance
+import md.thomas.openoura.data.IdealBedtime
 import md.thomas.openoura.data.NightRow
 import md.thomas.openoura.data.ScoreContributors
 import md.thomas.openoura.data.Sleep
@@ -96,6 +98,7 @@ fun DayReportScreen(
     day: String,
     startOnSleep: Boolean,
     onBack: () -> Unit,
+    onOpenDebt: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = Obs.colors
@@ -168,7 +171,7 @@ fun DayReportScreen(
                 if (night == null) {
                     item { EmptyNote("No sleep recorded for this morning.") }
                 } else {
-                    item { SleepReport(s, night) }
+                    item { SleepReport(s, night, onOpenDebt) }
                 }
             } else {
                 item { ActivityReport(s, currentDay) }
@@ -243,7 +246,7 @@ private fun InfoGlyph(color: Color) {
 }
 
 @Composable
-fun SleepReport(s: Summary, night: NightRow, modifier: Modifier = Modifier) {
+fun SleepReport(s: Summary, night: NightRow, onOpenDebt: () -> Unit = {}, modifier: Modifier = Modifier) {
     val colors = Obs.colors
     val times = remember(night) { night.sleepTimes }
     val stages = remember(night) { night.reportStages() }
@@ -285,17 +288,10 @@ fun SleepReport(s: Summary, night: NightRow, modifier: Modifier = Modifier) {
                 )
             }
         }
-        val asleep = times?.let { durationLabel(it.asleep) } ?: fmtMinutes(metrics?.asleepMin)
-        // Ticket 6: the six headline vitals moved into the "Key metrics" tile grid below
-        // the contributors; what stays here is the detail the tiles don't carry.
-        ReadoutRow(listOf(asleep to "asleep"))
-        ObsStat("time in bed", "${night.start ?: "—"} – ${night.end ?: "—"}  ·  ${night.timeInBedLabel()}")
-        ReadoutRow(
-            listOf(
-                (night.lowestHr?.roundToInt()?.let { "$it bpm" } ?: "—") to "lowest hr",
-                (night.breathRate?.let { "%.1f /min".format(it) } ?: "—") to "breathing",
-            )
-        )
+        // redesign 7: the top readout rows are gone — every value they carried (asleep,
+        // time in bed, lowest HR, breathing) now lives in the "Details" section below,
+        // which also absorbs the old `clinical` Rule list. The capture's page has no
+        // readouts between the score and the stages (1000029897).
         if (stages != null) {
             Rule("sleep stages")
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -432,6 +428,26 @@ fun SleepReport(s: Summary, night: NightRow, modifier: Modifier = Modifier) {
             }
         }
 
+        // redesign 7: the capture's flow (1000029897) puts the debt card and Today's
+        // plan right after Key metrics — hero → contributors → key metrics → debt →
+        // plan → details. The card is the home's (restyled) SleepDebtCard; its
+        // "Past N days ›" caption drills into the existing debt page.
+        s.sleepDebt?.let { debt -> SleepDebtCard(debt, onOpen = onOpenDebt) }
+        val bedRec = remember(s) {
+            IdealBedtime.recommend(s.nights, s.sleepDebt?.takeIf { it.valid }?.needH)
+        }
+        if (bedRec != null) {
+            SectionTitle("Today's plan")
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // The capture's LIGHT EXPOSURE card is deliberately absent: the lite
+                // build has no ambient-light feed, and an empty card would pretend
+                // otherwise (documented deviation, ticket 7). The second card carries
+                // the plan's other real input — the nightly need the debt engine uses.
+                PlanCard("ideal bedtime", formatClock12(bedRec.bedtimeMin))
+                PlanCard("sleep need", "${"%.1f".format(bedRec.needH)} h")
+            }
+        }
+
         // Exploratory, and labelled as such: the ring's own per-window breathing
         // estimate is coarse (one value per sleep window), so this is a hint, not a
         // measurement — and emphatically not a medical signal. Ticket 9 restyles it to
@@ -477,16 +493,20 @@ fun SleepReport(s: Summary, night: NightRow, modifier: Modifier = Modifier) {
             }
         }
 
-        metrics?.let { m ->
-            Rule("clinical")
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ObsStat("sleep onset", fmtMinutes(m.solMin))
-                ObsStat("rem latency", fmtMinutes(m.remLatencyMin))
-                ObsStat("waso", fmtMinutes(m.wasoMin))
-                ObsStat("awakenings", "${m.awakenings}")
-                ObsStat("cycles", "${m.cycles}")
-                ObsStat("fragmentation", "%.1f /h".format(m.fragIndex))
+        // redesign 7: the capture's Details section replaces both the old top readout
+        // rows and the `clinical` Rule list — every value they carried is in
+        // detailsRows(), as Oura rows (eyebrow + ⓘ + ›, big value, quiet caption).
+        val details = remember(night, metrics, times) { detailsRows(night, metrics, times) }
+        if (details.isNotEmpty()) {
+            SectionTitle("Details")
+            var info by remember(night) { mutableStateOf<DetailsRow?>(null) }
+            Column(Modifier.fillMaxWidth().obsCard(padding = 6.dp)) {
+                details.forEachIndexed { i, row ->
+                    if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(colors.rule))
+                    DetailsRowView(row) { info = row }
+                }
             }
+            info?.let { row -> DetailsInfoDialog(row) { info = null } }
         }
 
         if (autonomic?.any == true) {
@@ -556,15 +576,8 @@ fun SleepReport(s: Summary, night: NightRow, modifier: Modifier = Modifier) {
             }
         }
 
-        s.sleepDebt?.takeIf { it.valid }?.let { debt ->
-            Text(
-                "Sleep debt over the last ${debt.windowDays} days: ${fmtMinutes(debt.debtMin)} " +
-                    "against a nightly need of ${"%.1f".format(debt.needH)} h.",
-                fontFamily = Obs.prose,
-                fontSize = 13.sp,
-                color = colors.muted,
-            )
-        }
+        // (The old one-line sleep-debt sentence is gone: the debt card above, with its
+        // slider, is the report's debt entry now.)
 
         // Ticket 11: the capture's report-tail Sleep Health lead-in (1000029900/901) —
         // serif headline + explainer, then the same teaser card home shows. The overview
@@ -852,6 +865,142 @@ internal fun keyMetricTiles(night: NightRow): List<Pair<String, String>> {
     night.inBedH?.takeIf { it > 0 }?.let { out.add("Time in bed" to ScoreContributors.formatHM(it)) }
     night.efficiency?.let { out.add("Sleep efficiency" to "${it.roundToInt()}%") }
     return out
+}
+
+// ── redesign 7: Details rows + plan card — pure part unit-tested ────────────────
+
+/** One Details-section row: the capture's grammar (eyebrow + ⓘ + ›, value, caption). */
+internal data class DetailsRow(
+    val label: String,
+    val value: String,
+    val caption: String?,
+    val definition: String,
+)
+
+/**
+ * Every value the pre-redesign readout rows and the `clinical` list carried, in the
+ * capture's order: asleep (captioned with the in-bed total, like the capture's "Total:
+ * duration …"), in-bed window, efficiency, then the staging-derived clinical set, then
+ * lowest HR and breathing. Rows whose source is absent simply drop out, so a sparse
+ * night still shows what it has and nothing crashes.
+ */
+internal fun detailsRows(
+    night: NightRow,
+    metrics: md.thomas.openoura.data.SleepMetrics?,
+    times: md.thomas.openoura.data.SleepTimes?,
+): List<DetailsRow> {
+    val out = ArrayList<DetailsRow>()
+    val asleep = times?.let { durationLabel(it.asleep) } ?: fmtMinutes(metrics?.asleepMin)
+    out.add(
+        DetailsRow(
+            "time asleep", asleep, "Total: duration ${night.timeInBedLabel()}",
+            "Minutes spent in any sleep stage inside the in-bed window. Epochs the " +
+                "stager could not classify are excluded.",
+        )
+    )
+    out.add(
+        DetailsRow(
+            "time in bed", night.timeInBedLabel(),
+            night.start?.let { "$it – ${night.end ?: "—"}" },
+            "The ring's in-bed window: first to last sample between the bedtime markers.",
+        )
+    )
+    night.efficiency?.let {
+        out.add(DetailsRow("sleep efficiency", "${it.roundToInt()}%", "Asleep ÷ in bed",
+            "The share of time in bed actually spent asleep."))
+    }
+    metrics?.let { m ->
+        out.add(
+            DetailsRow("sleep onset", fmtMinutes(m.solMin), "≤15 min is typical",
+                "Minutes from the start of the in-bed window to the first classified " +
+                    "sleep epoch.")
+        )
+        m.remLatencyMin?.let {
+            out.add(DetailsRow("rem latency", fmtMinutes(it), null,
+                "Minutes from sleep onset to the first REM epoch."))
+        }
+        out.add(DetailsRow("wake after sleep onset", fmtMinutes(m.wasoMin), null,
+            "Total minutes awake after first falling asleep."))
+        out.add(DetailsRow("awakenings", "${m.awakenings}", null,
+            "Transitions from sleep to wake during the night."))
+        out.add(DetailsRow("cycles", "${m.cycles}", null,
+            "Approximate count of full NREM→REM cycles in the hypnogram."))
+        out.add(DetailsRow("fragmentation", "%.1f /h".format(m.fragIndex), null,
+            "Sleep-to-wake and wake-to-sleep transitions per hour of sleep; higher " +
+                "means more broken sleep."))
+    }
+    night.lowestHr?.let {
+        out.add(DetailsRow("lowest heart rate", "${it.roundToInt()} bpm", null,
+            "The overnight minimum of the sampled heart rate."))
+    }
+    night.breathRate?.let {
+        out.add(DetailsRow("breathing", "%.1f /min".format(it), null,
+            "Average of the ring's per-window breathing rate over windows it scored " +
+                "as sleep."))
+    }
+    return out
+}
+
+/** One raised plan card: eyebrow label, big value, no chevron (no destinations yet). */
+@Composable
+private fun PlanCard(label: String, value: String) {
+    val colors = Obs.colors
+    Column(
+        Modifier.fillMaxWidth().obsCard(padding = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(label.uppercase(), style = ObsText.eyebrow, color = colors.muted)
+        Text(value, fontFamily = Obs.ui, fontSize = 22.sp, color = colors.ink)
+    }
+}
+
+@Composable
+private fun DetailsRowView(row: DetailsRow, onInfo: () -> Unit) {
+    val colors = Obs.colors
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(row.label.uppercase(), style = ObsText.eyebrow, color = colors.muted)
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.clickable(onClick = onInfo).padding(4.dp)) { InfoGlyph(colors.muted) }
+            Text(
+                "›",
+                modifier = Modifier.padding(start = 2.dp),
+                fontFamily = Obs.ui,
+                fontSize = 15.sp,
+                color = colors.muted,
+            )
+        }
+        Text(row.value, fontFamily = Obs.ui, fontSize = 22.sp, color = colors.ink)
+        row.caption?.let { Text(it, fontFamily = Obs.ui, fontSize = 11.sp, color = colors.muted) }
+    }
+}
+
+/** The ⓘ sheet: one row's definition, on the card surface, tap-out or Close to leave. */
+@Composable
+private fun DetailsInfoDialog(row: DetailsRow, onClose: () -> Unit) {
+    val colors = Obs.colors
+    Dialog(onDismissRequest = onClose) {
+        Column(
+            Modifier.fillMaxWidth()
+                .background(colors.surface, RoundedCornerShape(16.dp))
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(row.label.uppercase(), style = ObsText.eyebrow, color = colors.muted)
+            Text(row.definition, style = ObsText.body, color = colors.ink)
+            Text(
+                "Close",
+                modifier = Modifier.clickable(onClick = onClose).padding(vertical = 6.dp),
+                fontFamily = Obs.ui,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.ink,
+            )
+        }
+    }
 }
 
 /**

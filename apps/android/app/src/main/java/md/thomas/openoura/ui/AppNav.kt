@@ -111,6 +111,7 @@ fun AppNav(vm: SummaryViewModel, ring: RingSync, modifier: Modifier = Modifier) 
             day = r.day,
             startOnSleep = r.sleep,
             onBack = { route = Route.Home },
+            onOpenDebt = { route = Route.SleepDebt },
             modifier = base,
         )
 
