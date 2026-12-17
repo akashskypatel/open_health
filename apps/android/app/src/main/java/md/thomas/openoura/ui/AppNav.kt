@@ -8,16 +8,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -53,7 +58,25 @@ fun AppNav(vm: SummaryViewModel, ring: RingSync, modifier: Modifier = Modifier) 
     var healthNote by remember { mutableStateOf<String?>(null) }
     var healthExportEnabled by remember { mutableStateOf(HealthExport.isEnabled(context)) }
 
-    BackHandler(enabled = route != Route.Home) { route = Route.Home }
+    // The left drawer (ticket 13) lives with the nav: the Home header's hamburger opens it,
+    // its rows route and close it, and system back closes it before any route back would.
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    val openDrawer: () -> Unit = { scope.launch { drawerState.open() } }
+    val closeAndRoute: (Route) -> Unit = { r ->
+        scope.launch { drawerState.close() }
+        route = r
+    }
+
+    // One coherent back order, one handler: an open drawer closes first; otherwise the
+    // existing route→Home pop. Nothing else registers against the dispatcher here, so
+    // there is no second drawer back-handler to compete with.
+    BackHandler(
+        enabled = drawerState.currentValue != DrawerValue.Closed || route != Route.Home
+    ) {
+        if (drawerState.currentValue != DrawerValue.Closed) scope.launch { drawerState.close() }
+        else route = Route.Home
+    }
 
     // Opportunistic refresh on launch and when returning to the app — the same policy as
     // iOS's scenePhase hook, now routed through the same WorkManager worker as every other
@@ -86,6 +109,20 @@ fun AppNav(vm: SummaryViewModel, ring: RingSync, modifier: Modifier = Modifier) 
     val showPill = pillVisible(route)
     val base = Modifier.fillMaxSize().let { if (showPill) it.padding(bottom = 96.dp) else it }
 
+    // Default Material scrim: half-opaque black over the content, which the modal drawer
+    // keeps untappable while open (a scrim tap closes it).
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = route == Route.Home,
+        drawerContent = {
+            HomeDrawer(
+                syncBusy = ring.busy,
+                recentlySynced = ring.wasRecentlySynced(),
+                onOpenProfile = { closeAndRoute(Route.Profile) },
+                onOpenSync = { closeAndRoute(Route.Sync) },
+            )
+        },
+    ) {
     Box(
         modifier
             .fillMaxSize()
@@ -95,10 +132,7 @@ fun AppNav(vm: SummaryViewModel, ring: RingSync, modifier: Modifier = Modifier) 
     when (val r = route) {
         Route.Home -> RootScreen(
             vm = vm,
-            syncBusy = ring.busy,
-            recentlySynced = ring.wasRecentlySynced(),
-            onOpenSync = { route = Route.Sync },
-            onOpenProfile = { route = Route.Profile },
+            onOpenDrawer = openDrawer,
             onOpenDay = { day, sleep -> route = Route.DayReport(day, sleep) },
             onOpenAllDays = { route = Route.AllDays },
             onOpenSleepDebt = { route = Route.SleepDebt },
@@ -179,6 +213,7 @@ fun AppNav(vm: SummaryViewModel, ring: RingSync, modifier: Modifier = Modifier) 
                 .align(Alignment.BottomCenter)
                 .padding(horizontal = 8.dp, vertical = 12.dp),
         )
+    }
     }
     }
 }

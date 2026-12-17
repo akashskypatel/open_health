@@ -85,7 +85,12 @@ android {
     kotlin {
         compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        // The drawer's version line (ticket 13) reads BuildConfig.VERSION_NAME, which
+        // carries the flavor suffix ("0.2.2-lite"); AGP 8 no longer generates it by default.
+        buildConfig = true
+    }
 
     // `externalNativeBuild.path` is global to the module — there is no per-flavor form —
     // so it is wired only when LibTorch has actually been built. LibTorch is a local,
