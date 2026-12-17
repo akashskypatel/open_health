@@ -278,11 +278,11 @@ fun SleepReport(s: Summary, night: NightRow, modifier: Modifier = Modifier) {
         // Ticket 6: the six headline vitals moved into the "Key metrics" tile grid below
         // the contributors; what stays here is the detail the tiles don't carry.
         ReadoutRow(listOf(asleep to "asleep"))
-        ObsStat("time in bed", "${night.start ?: "-"} - ${night.end ?: "-"}  ·  ${night.timeInBedLabel()}")
+        ObsStat("time in bed", "${night.start ?: "—"} – ${night.end ?: "—"}  ·  ${night.timeInBedLabel()}")
         ReadoutRow(
             listOf(
-                (night.lowestHr?.roundToInt()?.let { "$it bpm" } ?: "-") to "lowest hr",
-                (night.breathRate?.let { "%.1f /min".format(it) } ?: "-") to "breathing",
+                (night.lowestHr?.roundToInt()?.let { "$it bpm" } ?: "—") to "lowest hr",
+                (night.breathRate?.let { "%.1f /min".format(it) } ?: "—") to "breathing",
             )
         )
         if (stages != null) {
@@ -386,7 +386,7 @@ fun SleepReport(s: Summary, night: NightRow, modifier: Modifier = Modifier) {
                 }
                 night.sleepScore?.basis?.let {
                     Text(
-                        "Scored against $it - every threshold traces to a paper.",
+                        "Scored against $it — every threshold traces to a paper.",
                         fontFamily = Obs.prose, fontSize = 12.sp, color = colors.muted,
                     )
                 }
