@@ -30,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,9 +39,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import md.thomas.openoura.ble.BlePermissions
 import md.thomas.openoura.ble.RingSync
 import md.thomas.openoura.diag.Diagnostics
+import md.thomas.openoura.store.DatabaseImport
 import md.thomas.openoura.store.RingKeyStore
 import md.thomas.openoura.store.isValidRingKey
 
@@ -55,6 +58,34 @@ fun SyncScreen(ring: RingSync, onBack: () -> Unit, onSynced: () -> Unit) {
     var key by remember { mutableStateOf(RingKeyStore.load(context) ?: "") }
     var showDiagnostics by remember { mutableStateOf(false) }
     var permissionNote by remember { mutableStateOf<String?>(null) }
+    var importNote by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    // Merge a database backup (e.g. from the desktop `oura` CLI) into the live store.
+    // Additive and cursor-preserving — see DatabaseImport. Gated on `ring.busy` so it
+    // never contends with a running sync's writes; the Rust side's busy_timeout is the
+    // backstop for a scheduled worker that starts in the gap.
+    val pickDatabase = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        if (ring.busy) {
+            importNote = "can't import while a sync is running — wait for it to finish"
+            return@rememberLauncherForActivityResult
+        }
+        importNote = "importing…"
+        scope.launch {
+            val note = when (val result = DatabaseImport.merge(context, uri)) {
+                is DatabaseImport.Result.Merged -> {
+                    val r = result.report
+                    "merged ${r.eventsInserted} new event(s), skipped ${r.eventsDuplicated} duplicate(s) — sync cursor unchanged"
+                }
+                is DatabaseImport.Result.Failed -> "import failed: ${result.message}"
+            }
+            importNote = note
+            if (note.startsWith("merged")) onSynced()
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -141,6 +172,20 @@ fun SyncScreen(ring: RingSync, onBack: () -> Unit, onSynced: () -> Unit) {
                     ObsStat("newly inserted", "${report.inserted}")
                     ObsStat("next cursor", "${report.nextCursor}")
                 }
+            }
+
+            Rule("import backup")
+            ActionRow("Merge database backup…") { pickDatabase.launch(arrayOf("*/*")) }
+            Text(
+                "Adds records from a backup file (e.g. exported from the desktop app) into the " +
+                    "database on this phone. Records already here are skipped, nothing is deleted, " +
+                    "and the sync cursor is left alone — the next sync resumes where it left off.",
+                fontFamily = Obs.prose,
+                fontSize = 12.sp,
+                color = colors.muted,
+            )
+            importNote?.let {
+                Text(it, fontFamily = Obs.mono, fontSize = 11.sp, color = colors.ink2)
             }
 
             Rule("danger zone")

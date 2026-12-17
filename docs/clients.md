@@ -162,6 +162,21 @@ which is why Oura's own app has no per-night HRV trend either.
   `clientRecordVersion` instead of `HKMetadataKeySyncIdentifier` / `SyncVersion`. Same
   semantics — an upsert keyed by our own id — different spelling.
 
+### Android-only additions (not yet on iOS or web)
+
+- **Database import (merge)** — `SyncScreen`'s "Merge database backup…" picks a backup
+  file (e.g. one exported from the desktop `oura` CLI) and merges it into the live store
+  via `merge_database` (oura-core): additive `INSERT OR IGNORE` against the
+  `UNIQUE(serial, tag, ring_timestamp, body)` key, so rows both stores saw are skipped,
+  nothing is deleted, and an existing store's `sync_state` cursor is never moved — the
+  next ring sync resumes where it left off. A fresh store (no DB yet) adopts the backup's
+  cursor, since there is no local progress to preserve. iOS has the export half
+  (`backup_database`) but no import; the web reads the desktop DB directly and needs none.
+- **Imperial profile units** — the profile editor's metric/imperial toggle switches height
+  (cm ↔ ft+in) and weight (kg ↔ lb) together; the choice persists in `Prefs`. Storage stays
+  metric (`Profile.heightM` / `weight_kg`, which the Rust summary reads), so the toggle is
+  display-only (`data/Units.kt`, pinned by `UnitsTest`). iOS's profile editor is metric-only.
+
 ### The on-device model runtime
 
 Both native clients build **LibTorch 2.9.0 with the lite interpreter from source** —

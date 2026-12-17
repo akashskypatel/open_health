@@ -86,6 +86,203 @@ pub fn backup_database(db_path: String, dest_path: String) -> Result<u64, SyncEr
         .map_err(|e| SyncError::Failed(format!("backup written but unreadable: {e}")))
 }
 
+/// What a [`merge_database`] call did.
+#[derive(Debug)]
+#[derive(uniffi::Record)]
+pub struct MergeReport {
+    /// Event rows the backup contributed that the live store did not already have.
+    pub events_inserted: u32,
+    /// Backup event rows that were already present — skipped, not duplicated.
+    pub events_duplicated: u32,
+    /// Phone-clock anchor rows added from the backup.
+    pub anchors_inserted: u32,
+    /// Device metadata rows added from the backup.
+    pub devices_inserted: u32,
+    /// The live store's sync cursor after the merge. The merge never moves it, so
+    /// the next ring sync resumes exactly where this device left off.
+    pub cursor: u32,
+}
+
+/// Merge a backup database (e.g. one exported from the desktop `oura` CLI) into the
+/// live one — the import half of backup/restore, the mirror of [`backup_database`].
+///
+/// The merge is additive and idempotent: every row the backup carries is inserted
+/// with `INSERT OR IGNORE`, and `events` is keyed `UNIQUE(serial, tag,
+/// ring_timestamp, body)`, so rows both stores already saw are skipped instead of
+/// duplicated or overwritten. Nothing in the live store is deleted or updated.
+///
+/// The sync cursor is deliberately NOT taken from the backup: an existing live
+/// store keeps its own `sync_state`, so importing never resets or rewinds the
+/// cursor the next ring sync resumes from. The one exception is a fresh live
+/// store — a path that did not exist yet — which adopts the backup's cursor,
+/// because there is no local progress to preserve and re-draining the whole ring
+/// from zero would be waste.
+///
+/// `readings` (transient live measurements) and `store_meta` (decoder
+/// bookkeeping) are not merged; the live store keeps managing both.
+#[uniffi::export]
+pub fn merge_database(live_path: String, backup_path: String) -> Result<MergeReport, SyncError> {
+    merge_databases(&live_path, &backup_path).map_err(SyncError::Failed)
+}
+
+fn merge_databases(live_path: &str, backup_path: &str) -> Result<MergeReport, String> {
+    // The backup must be a readable SQLite database carrying ring events. The
+    // probe query forces the header read, so a non-database fails here with the
+    // real SQLite error instead of looking like an empty store.
+    {
+        let backup = rusqlite::Connection::open_with_flags(
+            backup_path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
+        )
+        .map_err(|e| format!("opening {backup_path}: {e}"))?;
+        backup
+            .busy_timeout(std::time::Duration::from_millis(5000))
+            .map_err(|e| format!("opening {backup_path}: {e}"))?;
+        backup
+            .query_row("SELECT COUNT(*) FROM sqlite_master", [], |r| r.get::<_, i64>(0))
+            .map_err(|e| format!("opening {backup_path}: {e}"))?;
+        if !has_table(&backup, "main", "events") {
+            return Err(format!("{backup_path} is not an oura database — no events table"));
+        }
+    }
+
+    // A live store that does not exist yet is created with the current schema
+    // (Store::open), so importing onto a fresh install behaves like a restore.
+    let fresh = !std::path::Path::new(live_path).exists();
+    drop(
+        Store::open(live_path)
+            .map_err(|e| format!("opening {live_path}: {e}"))?,
+    );
+
+    let mut conn = rusqlite::Connection::open_with_flags(
+        live_path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+    )
+    .map_err(|e| format!("opening {live_path}: {e}"))?;
+    conn.busy_timeout(std::time::Duration::from_millis(5000))
+        .map_err(|e| format!("opening {live_path}: {e}"))?;
+    conn.execute("ATTACH DATABASE ?1 AS backup", rusqlite::params![backup_path])
+        .map_err(|e| format!("attaching {backup_path}: {e}"))?;
+
+    // One transaction: a failure anywhere rolls the whole merge back, leaving
+    // the live store exactly as it was.
+    let merged = merge_in_transaction(&mut conn, fresh)?;
+    let _ = conn.execute("DETACH DATABASE backup", []);
+
+    let (backup_events, events_inserted, anchors_inserted, devices_inserted) = merged;
+    Ok(MergeReport {
+        events_inserted,
+        events_duplicated: (backup_events - i64::from(events_inserted)).max(0) as u32,
+        anchors_inserted,
+        devices_inserted,
+        cursor: primary_cursor(&conn)?,
+    })
+}
+
+fn merge_in_transaction(
+    conn: &mut rusqlite::Connection,
+    fresh: bool,
+) -> Result<(i64, u32, u32, u32), String> {
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(|e| format!("starting the merge transaction: {e}"))?;
+
+    let backup_events: i64 = tx
+        .query_row("SELECT COUNT(*) FROM backup.events", [], |r| r.get(0))
+        .map_err(|e| format!("reading the backup: {e}"))?;
+    let events_inserted = tx
+        .execute(
+            "INSERT OR IGNORE INTO main.events
+               (serial, tag, name, ring_timestamp, body, decoded_json, captured_unix)
+             SELECT serial, tag, name, ring_timestamp, body, decoded_json, captured_unix
+             FROM backup.events",
+            [],
+        )
+        .map_err(|e| format!("merging events: {e}"))? as u32;
+
+    let mut anchors_inserted = 0;
+    if has_table(&tx, "backup", "phone_anchors") {
+        anchors_inserted = tx
+            .execute(
+                "INSERT OR IGNORE INTO main.phone_anchors
+                   (serial, ring_timestamp, unix_time, captured_unix)
+                 SELECT serial, ring_timestamp, unix_time, captured_unix
+                 FROM backup.phone_anchors",
+                [],
+            )
+            .map_err(|e| format!("merging phone anchors: {e}"))? as u32;
+    }
+
+    let mut devices_inserted = 0;
+    if has_table(&tx, "backup", "device") {
+        // `product_code` only exists on stores a current build opened; older
+        // backups predate it, so select the columns both sides actually have.
+        let cols = if has_column(&tx, "backup", "device", "product_code") {
+            "serial, hardware_id, firmware, api_version, mac, updated_unix, product_code"
+        } else {
+            "serial, hardware_id, firmware, api_version, mac, updated_unix"
+        };
+        devices_inserted = tx
+            .execute(
+                &format!(
+                    "INSERT OR IGNORE INTO main.device ({cols}) SELECT {cols} FROM backup.device"
+                ),
+                [],
+            )
+            .map_err(|e| format!("merging device rows: {e}"))? as u32;
+    }
+
+    // Only a fresh store adopts the backup's cursor; an existing one keeps its own.
+    if fresh && has_table(&tx, "backup", "sync_state") {
+        tx.execute(
+            "INSERT OR IGNORE INTO main.sync_state (serial, next_cursor, last_sync_unix)
+             SELECT serial, next_cursor, last_sync_unix FROM backup.sync_state",
+            [],
+        )
+        .map_err(|e| format!("adopting the backup cursor: {e}"))?;
+    }
+
+    tx.commit()
+        .map_err(|e| format!("committing the merge: {e}"))?;
+    Ok((backup_events, events_inserted, anchors_inserted, devices_inserted))
+}
+
+/// Does `schema` hold a table called `name`?
+fn has_table(conn: &rusqlite::Connection, schema: &str, name: &str) -> bool {
+    conn.query_row(
+        &format!(
+            "SELECT 1 FROM {}.sqlite_master WHERE type = 'table' AND name = ?1",
+            schema
+        ),
+        rusqlite::params![name],
+        |_| Ok(true),
+    )
+    .unwrap_or(false)
+}
+
+/// Does `schema`.`table` have column `name`? Preparing against an unknown column
+/// fails, which is exactly the check.
+fn has_column(conn: &rusqlite::Connection, schema: &str, table: &str, name: &str) -> bool {
+    conn.prepare(&format!("SELECT {name} FROM {}.{} LIMIT 0", schema, table))
+        .is_ok()
+}
+
+/// The sync cursor of the ring with the most stored events — the device the user
+/// syncs. 0 when the store holds no events yet.
+fn primary_cursor(conn: &rusqlite::Connection) -> Result<u32, String> {
+    use rusqlite::OptionalExtension;
+    let cursor: Option<i64> = conn
+        .query_row(
+            "SELECT s.next_cursor FROM sync_state s
+             WHERE s.serial = (SELECT serial FROM events GROUP BY serial ORDER BY COUNT(*) DESC LIMIT 1)",
+            [],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| format!("reading the cursor: {e}"))?;
+    Ok(cursor.unwrap_or(0).max(0) as u32)
+}
+
 /// Every decoded event the ring has sent, newest first — the raw-data browser and
 /// the debug charts behind it.
 ///
@@ -1023,6 +1220,148 @@ mod tests {
             "protocol error: extended history request failed with result code 0xff"
         ));
         assert!(!is_rejected_history_cursor("BLE link lost mid-batch"));
+    }
+
+    fn test_event(tag: u8, timestamp: u32) -> oura_protocol::events::RingEvent {
+        oura_protocol::events::RingEvent {
+            tag,
+            name: oura_protocol::events::event_name(tag),
+            timestamp,
+            body: vec![tag, 1, 2, 3],
+            decoded: None,
+        }
+    }
+
+    fn merge_test_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("oura-merge-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn merge_adds_backup_events_without_moving_the_cursor() {
+        let dir = merge_test_dir("add");
+        let (live, backup) = (dir.join("live.db"), dir.join("backup.db"));
+        let _ = std::fs::remove_file(&live);
+        let _ = std::fs::remove_file(&backup);
+
+        let store = Store::open(&live).unwrap();
+        store.insert_event("R1", &test_event(0x43, 1)).unwrap();
+        store.set_cursor("R1", 100).unwrap();
+        drop(store);
+
+        let bstore = Store::open(&backup).unwrap();
+        bstore.insert_event("R1", &test_event(0x43, 2)).unwrap();
+        bstore.set_cursor("R1", 500).unwrap();
+        drop(bstore);
+
+        let report = merge_database(live.to_str().unwrap().into(), backup.to_str().unwrap().into())
+            .expect("merge");
+        assert_eq!(report.events_inserted, 1);
+        assert_eq!(report.events_duplicated, 0);
+        assert_eq!(report.cursor, 100, "the live cursor must not move");
+
+        let live_store = Store::open_read_only(&live).unwrap();
+        // (raw, decoded): the test events carry no decodable body, so decoded stays 0.
+        assert_eq!(live_store.event_totals().unwrap(), (2, 0));
+        assert_eq!(live_store.cursor("R1").unwrap(), 100);
+        drop(live_store);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn merge_skips_rows_both_stores_already_have() {
+        let dir = merge_test_dir("dup");
+        let (live, backup) = (dir.join("live.db"), dir.join("backup.db"));
+        let _ = std::fs::remove_file(&live);
+        let _ = std::fs::remove_file(&backup);
+
+        let shared = test_event(0x43, 7);
+        for path in [&live, &backup] {
+            let store = Store::open(path).unwrap();
+            store.insert_event("R1", &shared).unwrap();
+            drop(store);
+        }
+
+        let report = merge_database(live.to_str().unwrap().into(), backup.to_str().unwrap().into())
+            .expect("merge");
+        assert_eq!(report.events_inserted, 0);
+        assert_eq!(report.events_duplicated, 1);
+
+        let live_store = Store::open_read_only(&live).unwrap();
+        assert_eq!(live_store.event_totals().unwrap(), (1, 0), "no duplicate row");
+        drop(live_store);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn merge_into_a_fresh_store_restores_it_with_the_backup_cursor() {
+        let dir = merge_test_dir("fresh");
+        let live = dir.join("live.db");
+        let backup = dir.join("backup.db");
+        let _ = std::fs::remove_file(&live);
+        let _ = std::fs::remove_file(&backup);
+
+        let bstore = Store::open(&backup).unwrap();
+        bstore.insert_event("R1", &test_event(0x43, 1)).unwrap();
+        bstore.set_cursor("R1", 500).unwrap();
+        bstore.insert_phone_anchor("R1", 999, 1_789_056_420).unwrap();
+        drop(bstore);
+
+        let report = merge_database(live.to_str().unwrap().into(), backup.to_str().unwrap().into())
+            .expect("merge");
+        assert_eq!(report.events_inserted, 1);
+        assert_eq!(report.anchors_inserted, 1);
+        assert_eq!(report.cursor, 500, "a fresh store adopts the backup cursor");
+
+        let live_store = Store::open_read_only(&live).unwrap();
+        assert_eq!(live_store.event_totals().unwrap(), (1, 0));
+        assert_eq!(live_store.cursor("R1").unwrap(), 500);
+        // The merged phone anchor joins the clock stream as one decoded row.
+        assert_eq!(live_store.decoded_events().unwrap().len(), 1);
+        drop(live_store);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn merge_carries_device_rows_from_the_backup() {
+        let dir = merge_test_dir("device");
+        let (live, backup) = (dir.join("live.db"), dir.join("backup.db"));
+        let _ = std::fs::remove_file(&live);
+        let _ = std::fs::remove_file(&backup);
+
+        let store = Store::open(&live).unwrap();
+        drop(store);
+        let bstore = Store::open(&backup).unwrap();
+        bstore
+            .upsert_device("R2", Some("hw-2"), None)
+            .unwrap();
+        drop(bstore);
+
+        let report = merge_database(live.to_str().unwrap().into(), backup.to_str().unwrap().into())
+            .expect("merge");
+        assert_eq!(report.devices_inserted, 1);
+
+        let live_store = Store::open_read_only(&live).unwrap();
+        // device_serials() reads the events table; the device row is checked via
+        // device_info(), which joins the most-recently-updated device row.
+        assert_eq!(live_store.device_info().unwrap().map(|i| i.0), Some("R2".to_string()));
+        drop(live_store);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn merge_rejects_a_file_that_is_not_a_database() {
+        let dir = merge_test_dir("reject");
+        let live = dir.join("live.db");
+        let fake = dir.join("fake.db");
+        let _ = std::fs::remove_file(&live);
+        std::fs::write(&fake, b"this is not a SQLite database").unwrap();
+
+        let error = merge_database(live.to_str().unwrap().into(), fake.to_str().unwrap().into())
+            .expect_err("a non-database must be rejected");
+        assert!(matches!(error, SyncError::Failed(_)), "{error}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

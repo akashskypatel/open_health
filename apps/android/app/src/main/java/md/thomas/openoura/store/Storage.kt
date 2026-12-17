@@ -178,6 +178,9 @@ object Prefs {
     const val LAST_AUTOMATIC_ATTEMPT_AT = "ring.last-automatic-attempt-at"
     const val HEALTH_EXPORT_ENABLED = "health.export.enabled"
     const val HEALTH_EXPORT_FP = "health.export.fp"
+    // Display-only preference: the profile editor's height/weight unit system. The
+    // stored profile stays metric either way; this only picks what the fields show.
+    const val PROFILE_IMPERIAL = "profile.imperial-units"
 
     fun of(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

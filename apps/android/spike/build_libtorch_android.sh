@@ -44,12 +44,12 @@ echo "==> target: $ABI ($CLANG_TARGET) → $BUILDDIR"
 
 echo "==> clone pytorch v2.9.0 (shallow; flash-attention/GPU submodules skipped)"
 mkdir -p "$ROOT"
-if [ ! -d "$SRC/.git" ]; then
-    git clone --depth 1 --branch v2.9.0 https://github.com/pytorch/pytorch.git "$SRC"
-fi
+# if [ ! -d "$SRC/.git" ]; then
+#     git clone --depth 1 --branch v2.9.0 https://github.com/pytorch/pytorch.git "$SRC"
+# fi
 cd "$SRC"
-git submodule deinit -f third_party/flash-attention 2>/dev/null || true
-git submodule update --init --recursive 2>&1 | tail -3
+# git submodule deinit -f third_party/flash-attention 2>/dev/null || true
+# git submodule update --init --recursive --depth 1 2>&1 | tail -3
 
 # PyTorch's build generates C++ from Python during configure; it needs a host interpreter
 # with pyyaml + typing_extensions, independent of the Android target. Prefer the repo venv
@@ -58,9 +58,11 @@ if [ -z "${PYTHON:-}" ] && [ -x "$REPO/.venv/bin/python" ]; then
     PYTHON="$REPO/.venv/bin/python"
 fi
 PY="${PYTHON:-$(command -v python3)}"
+PIP="${PIP:-$(command -v $REPO/.venv/bin/pip)}"
+"$PY" -m venv "$REPO/.venv" && "$PIP" install pyyaml typing_extensions
 "$PY" -c "import yaml, typing_extensions, setuptools" 2>/dev/null || {
     echo "the build's codegen needs pyyaml, typing_extensions, and setuptools 70.1 through 79.x on $PY" >&2
-    echo "  python3 -m venv \"$REPO/.venv\" && \"$REPO/.venv/bin/python\" -m pip install pyyaml typing_extensions 'setuptools>=70.1.0,<80.0'" >&2
+    echo "  $PY -m pip install pyyaml typing_extensions 'setuptools>=70.1.0,<80.0'" >&2
     exit 1
 }
 NINJA="$(command -v ninja)"

@@ -799,6 +799,8 @@ internal open class UniffiVTableCallbackInterfaceSyncProgressListener(
 
 
 
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -826,7 +828,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_oura_core_fn_constructor_ringsession_new(`writer`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
-    fun uniffi_oura_core_fn_method_ringsession_cancel(`ptr`: Pointer,`reason`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_oura_core_fn_method_ringsession_cancel(`ptr`: Pointer,`reason`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_oura_core_fn_method_ringsession_factory_reset(`ptr`: Pointer,`keyHex`: RustBuffer.ByValue,`confirmSerial`: RustBuffer.ByValue,
     ): Long
@@ -840,23 +842,25 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_oura_core_fn_init_callback_vtable_syncprogresslistener(`vtable`: UniffiVTableCallbackInterfaceSyncProgressListener,
     ): Unit
-    fun uniffi_oura_core_fn_func_add_research_marker(`dbPath`: RustBuffer.ByValue,`label`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_oura_core_fn_func_add_research_marker(`dbPath`: RustBuffer.ByValue,`label`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Double
-    fun uniffi_oura_core_fn_func_backup_database(`dbPath`: RustBuffer.ByValue,`destPath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_oura_core_fn_func_backup_database(`dbPath`: RustBuffer.ByValue,`destPath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     fun uniffi_oura_core_fn_func_core_version(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_oura_core_fn_func_database_integrity(`dbPath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_oura_core_fn_func_database_integrity(`dbPath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_oura_core_fn_func_events_json(`dbPath`: RustBuffer.ByValue,`nameFilter`: RustBuffer.ByValue,`limit`: Int,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_oura_core_fn_func_events_json(`dbPath`: RustBuffer.ByValue,`nameFilter`: RustBuffer.ByValue,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_oura_core_fn_func_export_database(`dbPath`: RustBuffer.ByValue,`outPath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_oura_core_fn_func_export_database(`dbPath`: RustBuffer.ByValue,`outPath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_oura_core_fn_func_hourly_hr_json(`dbPath`: RustBuffer.ByValue,`tzOffset`: Long,`days`: Int,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_oura_core_fn_func_hourly_hr_json(`dbPath`: RustBuffer.ByValue,`tzOffset`: Long,`days`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_oura_core_fn_func_merge_database(`livePath`: RustBuffer.ByValue,`backupPath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_oura_core_fn_func_quick_summary_json(`dbPath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_oura_core_fn_func_research_export(`dbPath`: RustBuffer.ByValue,`startUnix`: Double,`endUnix`: Double,`streams`: RustBuffer.ByValue,`tzOffsetHours`: Double,`outDir`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    fun uniffi_oura_core_fn_func_research_export(`dbPath`: RustBuffer.ByValue,`startUnix`: Double,`endUnix`: Double,`streams`: RustBuffer.ByValue,`tzOffsetHours`: Double,`outDir`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_oura_core_fn_func_rmssd(`ibiMs`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Double
@@ -988,6 +992,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_oura_core_checksum_func_hourly_hr_json(
     ): Short
+    fun uniffi_oura_core_checksum_func_merge_database(
+    ): Short
     fun uniffi_oura_core_checksum_func_quick_summary_json(
     ): Short
     fun uniffi_oura_core_checksum_func_research_export(
@@ -1048,6 +1054,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oura_core_checksum_func_hourly_hr_json() != 21410.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oura_core_checksum_func_merge_database() != 902.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oura_core_checksum_func_quick_summary_json() != 3685.toShort()) {
@@ -1582,7 +1591,7 @@ public interface RingSessionInterface {
      * Interrupts even an idle Rust receive; a finished Swift AsyncStream cannot do this.
      */
     fun `cancel`(`reason`: kotlin.String)
-
+    
     /**
      * **DESTRUCTIVE.** Wipe the ring back to factory state: the installed auth key,
      * every BLE bond, the on-ring event buffer and the anthropometric profile are
@@ -1598,7 +1607,7 @@ public interface RingSessionInterface {
      * rather than resuming the old cursor.
      */
     suspend fun `factoryReset`(`keyHex`: kotlin.String, `confirmSerial`: kotlin.String): kotlin.String
-
+    
     /**
      * Pair with a **factory-reset** ring: install a 16-byte app-auth key over the
      * already-connected link and verify it authenticates. This is the on-device
@@ -1613,7 +1622,7 @@ public interface RingSessionInterface {
      * with a non-zero status and the call fails without changing anything.
      */
     suspend fun `pair`(`existingKeyHex`: kotlin.String?): PairReport
-
+    
     /**
      * Swift pushes each inbound BLE notification frame here.
      */
@@ -1728,17 +1737,17 @@ open class RingSession: Disposable, AutoCloseable, RingSessionInterface {
     /**
      * Interrupts even an idle Rust receive; a finished Swift AsyncStream cannot do this.
      */override fun `cancel`(`reason`: kotlin.String)
-        =
+        = 
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_oura_core_fn_method_ringsession_cancel(
         it, FfiConverterString.lower(`reason`),_status)
 }
     }
+    
+    
 
-
-
-
+    
     /**
      * **DESTRUCTIVE.** Wipe the ring back to factory state: the installed auth key,
      * every BLE bond, the on-ring event buffer and the anthropometric profile are
@@ -1773,7 +1782,7 @@ open class RingSession: Disposable, AutoCloseable, RingSessionInterface {
     )
     }
 
-
+    
     /**
      * Pair with a **factory-reset** ring: install a 16-byte app-auth key over the
      * already-connected link and verify it authenticates. This is the on-device
@@ -1807,7 +1816,7 @@ open class RingSession: Disposable, AutoCloseable, RingSessionInterface {
     )
     }
 
-
+    
     /**
      * Swift pushes each inbound BLE notification frame here.
      */override fun `pushFrame`(`data`: kotlin.ByteArray)
@@ -1889,6 +1898,69 @@ public object FfiConverterTypeRingSession: FfiConverter<RingSession, Pointer> {
 
 
 /**
+ * What a [`merge_database`] call did.
+ */
+data class MergeReport (
+    /**
+     * Event rows the backup contributed that the live store did not already have.
+     */
+    var `eventsInserted`: kotlin.UInt, 
+    /**
+     * Backup event rows that were already present — skipped, not duplicated.
+     */
+    var `eventsDuplicated`: kotlin.UInt, 
+    /**
+     * Phone-clock anchor rows added from the backup.
+     */
+    var `anchorsInserted`: kotlin.UInt, 
+    /**
+     * Device metadata rows added from the backup.
+     */
+    var `devicesInserted`: kotlin.UInt, 
+    /**
+     * The live store's sync cursor after the merge. The merge never moves it, so
+     * the next ring sync resumes exactly where this device left off.
+     */
+    var `cursor`: kotlin.UInt
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMergeReport: FfiConverterRustBuffer<MergeReport> {
+    override fun read(buf: ByteBuffer): MergeReport {
+        return MergeReport(
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: MergeReport) = (
+            FfiConverterUInt.allocationSize(value.`eventsInserted`) +
+            FfiConverterUInt.allocationSize(value.`eventsDuplicated`) +
+            FfiConverterUInt.allocationSize(value.`anchorsInserted`) +
+            FfiConverterUInt.allocationSize(value.`devicesInserted`) +
+            FfiConverterUInt.allocationSize(value.`cursor`)
+    )
+
+    override fun write(value: MergeReport, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`eventsInserted`, buf)
+            FfiConverterUInt.write(value.`eventsDuplicated`, buf)
+            FfiConverterUInt.write(value.`anchorsInserted`, buf)
+            FfiConverterUInt.write(value.`devicesInserted`, buf)
+            FfiConverterUInt.write(value.`cursor`, buf)
+    }
+}
+
+
+
+/**
  * What a successful [`RingSession::pair`] installed.
  *
  * `key_hex` is the ONLY copy of the ring's auth key: the ring stores it but never
@@ -1896,15 +1968,15 @@ public object FfiConverterTypeRingSession: FfiConverter<RingSession, Pointer> {
  * it (Keychain) before doing anything else with this value.
  */
 data class PairReport (
-    var `serial`: kotlin.String,
-    var `keyHex`: kotlin.String,
+    var `serial`: kotlin.String, 
+    var `keyHex`: kotlin.String, 
     /**
      * True when the key was freshly minted here, false when `existing_key_hex`
      * re-installed a key the caller already held.
      */
     var `minted`: kotlin.Boolean
 ) {
-
+    
     companion object
 }
 
@@ -1988,31 +2060,31 @@ sealed class SyncException: kotlin.Exception() {
     }
     
     class Storage(
-
-        val `operation`: kotlin.String,
-
-        val `code`: kotlin.Int,
-
-        val `extendedCode`: kotlin.Int,
-
-        val `detail`: kotlin.String,
-
-        val `retryable`: kotlin.Boolean,
-
+        
+        val `operation`: kotlin.String, 
+        
+        val `code`: kotlin.Int, 
+        
+        val `extendedCode`: kotlin.Int, 
+        
+        val `detail`: kotlin.String, 
+        
+        val `retryable`: kotlin.Boolean, 
+        
         val `checkpoint`: kotlin.UInt
         ) : SyncException() {
         override val message
             get() = "operation=${ `operation` }, code=${ `code` }, extendedCode=${ `extendedCode` }, detail=${ `detail` }, retryable=${ `retryable` }, checkpoint=${ `checkpoint` }"
     }
-
+    
     class Interrupted(
-
+        
         val `reason`: kotlin.String
         ) : SyncException() {
         override val message
             get() = "reason=${ `reason` }"
     }
-
+    
 
     companion object ErrorHandler : UniffiRustCallStatusErrorHandler<SyncException> {
         override fun lift(error_buf: RustBuffer.ByValue): SyncException = FfiConverterTypeSyncError.lift(error_buf)
@@ -2354,7 +2426,7 @@ public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.Str
 }
     )
     }
-
+    
 
         /**
          * Write a clean single-file copy of the database to `dest_path` — the export half of
@@ -2376,7 +2448,7 @@ public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.Str
 }
     )
     }
-
+    
 
         /**
          * Build/version string — a trivial call to validate the FFI round-trip.
@@ -2398,7 +2470,7 @@ public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.Str
 }
     )
     }
-
+    
 
         /**
          * Every decoded event the ring has sent, newest first — the raw-data browser and
@@ -2424,7 +2496,7 @@ public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.Str
 }
     )
     }
-
+    
 
         /**
          * Copy the synced database to `out_path` as one self-contained SQLite file
@@ -2433,13 +2505,13 @@ public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.Str
          * never part of the database.
          */
     @Throws(SyncException::class) fun `exportDatabase`(`dbPath`: kotlin.String, `outPath`: kotlin.String)
-        =
+        = 
     uniffiRustCallWithError(SyncException) { _status ->
     UniffiLib.INSTANCE.uniffi_oura_core_fn_func_export_database(
         FfiConverterString.lower(`dbPath`),FfiConverterString.lower(`outPath`),_status)
 }
-
-
+    
+    
 
         /**
          * Hourly heart-rate bars for the HR detail screen — one bar per local-clock
@@ -2459,7 +2531,36 @@ public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.Str
 }
     )
     }
+    
 
+        /**
+         * Merge a backup database (e.g. one exported from the desktop `oura` CLI) into the
+         * live one — the import half of backup/restore, the mirror of [`backup_database`].
+         *
+         * The merge is additive and idempotent: every row the backup carries is inserted
+         * with `INSERT OR IGNORE`, and `events` is keyed `UNIQUE(serial, tag,
+         * ring_timestamp, body)`, so rows both stores already saw are skipped instead of
+         * duplicated or overwritten. Nothing in the live store is deleted or updated.
+         *
+         * The sync cursor is deliberately NOT taken from the backup: an existing live
+         * store keeps its own `sync_state`, so importing never resets or rewinds the
+         * cursor the next ring sync resumes from. The one exception is a fresh live
+         * store — a path that did not exist yet — which adopts the backup's cursor,
+         * because there is no local progress to preserve and re-draining the whole ring
+         * from zero would be waste.
+         *
+         * `readings` (transient live measurements) and `store_meta` (decoder
+         * bookkeeping) are not merged; the live store keeps managing both.
+         */
+    @Throws(SyncException::class) fun `mergeDatabase`(`livePath`: kotlin.String, `backupPath`: kotlin.String): MergeReport {
+            return FfiConverterTypeMergeReport.lift(
+    uniffiRustCallWithError(SyncException) { _status ->
+    UniffiLib.INSTANCE.uniffi_oura_core_fn_func_merge_database(
+        FfiConverterString.lower(`livePath`),FfiConverterString.lower(`backupPath`),_status)
+}
+    )
+    }
+    
 
         /**
          * A lightweight, model-free summary (device + data-health only) — kept as a fast
@@ -2472,7 +2573,7 @@ public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.Str
 }
     )
     }
-
+    
 
         /**
          * Write the research export (raw per-beat / per-window CSVs for

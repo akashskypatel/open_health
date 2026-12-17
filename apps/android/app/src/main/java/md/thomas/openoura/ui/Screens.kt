@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -35,7 +36,9 @@ import md.thomas.openoura.data.DatedVital
 import md.thomas.openoura.data.Profile
 import md.thomas.openoura.data.SleepDebtSummary
 import md.thomas.openoura.data.Summary
+import md.thomas.openoura.data.Units
 import md.thomas.openoura.data.VitalKind
+import md.thomas.openoura.store.Prefs
 import java.time.LocalDate
 import kotlin.math.roundToInt
 
@@ -267,24 +270,77 @@ fun ProfileScreen(
     onBack: () -> Unit,
 ) {
     val colors = Obs.colors
+    val context = LocalContext.current
     var sex by remember { mutableStateOf(initial?.sex ?: "M") }
     var age by remember { mutableStateOf((initial?.age ?: 30.0).roundToInt().toString()) }
+    // Metric text is what gets persisted; the imperial text is a display layer over
+    // the same profile. Both are seeded from `initial` so opening straight into
+    // imperial shows real values, and switchUnits() re-derives whichever side the
+    // toggle lands on from the side being left.
     var heightCm by remember {
         mutableStateOf(((initial?.heightM ?: 1.78) * 100).roundToInt().toString())
     }
     var weightKg by remember { mutableStateOf((initial?.weightKg ?: 75.0).roundToInt().toString()) }
+    var heightFt by remember {
+        mutableStateOf(Units.cmToFeetInches((initial?.heightM ?: 1.78) * 100).first.toString())
+    }
+    var heightIn by remember {
+        mutableStateOf(Units.fmt1(Units.cmToFeetInches((initial?.heightM ?: 1.78) * 100).second))
+    }
+    var weightLb by remember { mutableStateOf(Units.fmt1(Units.kgToLb(initial?.weightKg ?: 75.0))) }
     var ringSize by remember { mutableStateOf((initial?.ringSize ?: 10.0).roundToInt().toString()) }
+    var imperial by remember {
+        mutableStateOf(Prefs.of(context).getBoolean(Prefs.PROFILE_IMPERIAL, false))
+    }
 
     fun commit() {
+        val heightM = if (imperial) {
+            val feet = heightFt.toDoubleOrNull() ?: 0.0
+            val inches = heightIn.toDoubleOrNull() ?: 0.0
+            if (feet * 12 + inches > 0) Units.feetInchesToCm(feet, inches) / 100 else 1.78
+        } else {
+            (heightCm.toDoubleOrNull() ?: 178.0) / 100
+        }
+        val weightKgValue = if (imperial) {
+            val lb = weightLb.toDoubleOrNull() ?: 0.0
+            if (lb > 0) Units.lbToKg(lb) else 75.0
+        } else {
+            weightKg.toDoubleOrNull() ?: 75.0
+        }
         onSave(
             Profile(
                 sex = sex,
                 age = age.toDoubleOrNull() ?: 30.0,
-                heightM = (heightCm.toDoubleOrNull() ?: 178.0) / 100,
-                weightKg = weightKg.toDoubleOrNull() ?: 75.0,
+                heightM = heightM,
+                weightKg = weightKgValue,
                 ringSize = ringSize.toDoubleOrNull() ?: 10.0,
             )
         )
+    }
+
+    // Display-only: switching rewrites the incoming side's text from the side being
+    // left, then remembers the choice. Nothing is committed here — the stored profile
+    // is numerically identical in either system, so a toggle never rewrites it. A
+    // cleared/invalid source field leaves the target field on its last valid value
+    // rather than writing a degenerate zero.
+    fun switchUnits(toImperial: Boolean) {
+        if (toImperial == imperial) return
+        if (toImperial) {
+            val (ft, inches) = Units.cmToFeetInches(heightCm.toDoubleOrNull() ?: 178.0)
+            heightFt = ft.toString()
+            heightIn = Units.fmt1(inches)
+            weightLb = Units.fmt1(Units.kgToLb(weightKg.toDoubleOrNull() ?: 75.0))
+        } else {
+            val feet = heightFt.toDoubleOrNull() ?: 0.0
+            val inches = heightIn.toDoubleOrNull() ?: 0.0
+            if (feet * 12 + inches > 0) {
+                heightCm = Units.feetInchesToCm(feet, inches).roundToInt().toString()
+            }
+            val lb = weightLb.toDoubleOrNull()
+            if (lb != null && lb > 0) weightKg = Units.fmt1(Units.lbToKg(lb))
+        }
+        imperial = toImperial
+        Prefs.of(context).edit().putBoolean(Prefs.PROFILE_IMPERIAL, toImperial).apply()
     }
 
     Sheet("Profile", onBack) {
@@ -302,6 +358,15 @@ fun ProfileScreen(
             )
             Rule("you")
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("units", fontFamily = Obs.mono, fontSize = 13.sp, color = colors.ink2)
+                Spacer(Modifier.weight(1f))
+                Segmented(
+                    options = listOf("metric", "imperial"),
+                    selectedIndex = if (imperial) 1 else 0,
+                    onSelect = { switchUnits(it == 1) },
+                )
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("sex", fontFamily = Obs.mono, fontSize = 13.sp, color = colors.ink2)
                 Spacer(Modifier.weight(1f))
                 Segmented(
@@ -311,8 +376,13 @@ fun ProfileScreen(
                 )
             }
             NumberField("age", age, "years") { age = it; commit() }
-            NumberField("height", heightCm, "cm") { heightCm = it; commit() }
-            NumberField("weight", weightKg, "kg") { weightKg = it; commit() }
+            if (imperial) {
+                HeightImperialField(heightFt, heightIn, { heightFt = it; commit() }, { heightIn = it; commit() })
+                NumberField("weight", weightLb, "lb") { weightLb = it; commit() }
+            } else {
+                NumberField("height", heightCm, "cm") { heightCm = it; commit() }
+                NumberField("weight", weightKg, "kg") { weightKg = it; commit() }
+            }
             NumberField("ring size", ringSize, "us") { ringSize = it; commit() }
 
             Rule("health connect")
@@ -354,24 +424,52 @@ private fun NumberField(label: String, value: String, unit: String, onChange: (S
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, fontFamily = Obs.mono, fontSize = 13.sp, color = colors.ink2)
         Spacer(Modifier.weight(1f))
-        BasicTextField(
-            value = value,
-            onValueChange = { new -> onChange(new.filter { it.isDigit() || it == '.' }) },
-            singleLine = true,
-            textStyle = TextStyle(
-                fontFamily = Obs.mono,
-                fontSize = 15.sp,
-                color = colors.ink,
-            ),
-            cursorBrush = SolidColor(colors.ink),
-            modifier = Modifier
-                .width(70.dp)
-                .background(colors.rule.copy(alpha = 0.35f), RoundedCornerShape(4.dp))
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-        )
+        NumberInput(value, Modifier.width(70.dp), onChange)
         Spacer(Modifier.width(8.dp))
         Text(unit, fontFamily = Obs.mono, fontSize = 11.sp, color = colors.muted)
     }
+}
+
+/** Height in imperial: two inputs, whole feet and remaining inches. */
+@Composable
+private fun HeightImperialField(
+    feet: String,
+    inches: String,
+    onChangeFeet: (String) -> Unit,
+    onChangeInches: (String) -> Unit,
+) {
+    val colors = Obs.colors
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("height", fontFamily = Obs.mono, fontSize = 13.sp, color = colors.ink2)
+        Spacer(Modifier.weight(1f))
+        NumberInput(feet, Modifier.width(46.dp), onChangeFeet)
+        Spacer(Modifier.width(6.dp))
+        Text("ft", fontFamily = Obs.mono, fontSize = 11.sp, color = colors.muted)
+        Spacer(Modifier.width(10.dp))
+        NumberInput(inches, Modifier.width(46.dp), onChangeInches)
+        Spacer(Modifier.width(6.dp))
+        Text("in", fontFamily = Obs.mono, fontSize = 11.sp, color = colors.muted)
+    }
+}
+
+/** A digits-and-dot numeric field with the profile editor's quiet-ink styling. */
+@Composable
+private fun NumberInput(value: String, modifier: Modifier, onChange: (String) -> Unit) {
+    val colors = Obs.colors
+    BasicTextField(
+        value = value,
+        onValueChange = { new -> onChange(new.filter { it.isDigit() || it == '.' }) },
+        singleLine = true,
+        textStyle = TextStyle(
+            fontFamily = Obs.mono,
+            fontSize = 15.sp,
+            color = colors.ink,
+        ),
+        cursorBrush = SolidColor(colors.ink),
+        modifier = modifier
+            .background(colors.rule.copy(alpha = 0.35f), RoundedCornerShape(4.dp))
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+    )
 }
 
 @Composable
