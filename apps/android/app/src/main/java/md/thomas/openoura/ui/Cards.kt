@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -130,9 +131,30 @@ fun TodayCard(
     }
 }
 
+/**
+ * The core's "high" debt band floor, in minutes (oura-summary lib.rs bands: none < 180,
+ * low < 360, moderate < 540, high ≥ 540). It is the slider's right end — the knob reaching
+ * "High" means the debt crossed this floor. Kept here as the visual bound only; the state
+ * word itself always comes from the core.
+ */
+internal const val DEBT_HIGH_MIN = 540.0
+
+/** Slider position: value ÷ ceiling, clamped to 0..1 (redesign 7; unit-tested). */
+internal fun fraction(value: Double, ceiling: Double): Float =
+    if (!value.isFinite() || !ceiling.isFinite() || ceiling <= 0.0) 0f
+    else (value / ceiling).coerceIn(0.0, 1.0).toFloat()
+
+/**
+ * The capture's sleep-debt card (1000029897, spec §3 "Debt slider"): eyebrow + "Past N
+ * days ›" caption, big ink value with the band WORD colored (never the number — the value
+ * stays ink), then a quiet slider track with a band-colored fill and a white knob, None →
+ * High. The drill-in caption doubles as the affordance: the whole card opens the debt
+ * page, where the valid-day count and per-day breakdown live.
+ */
 @Composable
 fun SleepDebtCard(debt: SleepDebtSummary, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val colors = Obs.colors
+    val band = colors.debt(debt.state)
     Column(
         modifier.fillMaxWidth().obsCard().clickable(onClick = onOpen),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -140,35 +162,64 @@ fun SleepDebtCard(debt: SleepDebtSummary, onOpen: () -> Unit, modifier: Modifier
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             ObsTag("sleep debt")
             Text(
-                "${debt.validDays}/${debt.windowDays} days",
+                "Past ${debt.windowDays} days ›",
                 fontFamily = Obs.ui,
                 fontSize = 10.sp,
                 color = colors.muted,
             )
         }
-        Row(verticalAlignment = Alignment.Bottom) {
+        if (debt.valid) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    fmtMinutes(debt.debtMin),
+                    fontFamily = Obs.ui,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.ink,
+                )
+                Text(
+                    debt.state.uppercase(),
+                    modifier = Modifier.padding(start = 8.dp, bottom = 4.dp),
+                    style = ObsText.eyebrow,
+                    color = band,
+                )
+            }
+            DebtSlider(fraction = fraction(debt.debtMin, DEBT_HIGH_MIN), band = band)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("None", fontFamily = Obs.ui, fontSize = 11.sp, color = colors.muted)
+                Text("High", fontFamily = Obs.ui, fontSize = 11.sp, color = colors.muted)
+            }
+        } else {
             Text(
-                if (debt.valid) fmtMinutes(debt.debtMin) else "—",
+                "—",
                 fontFamily = Obs.ui,
                 fontSize = 26.sp,
                 fontWeight = FontWeight.Medium,
-                color = colors.debt(debt.state),
+                color = colors.ink,
             )
-            Spacer(Modifier.width(8.dp))
             Text(
-                "need ${"%.1f".format(debt.needH)} h",
-                fontFamily = Obs.ui,
-                fontSize = 11.sp,
+                "Not enough staged nights yet — at least five of the last 14 days are needed.",
+                fontFamily = Obs.prose,
+                fontSize = 13.sp,
                 color = colors.ink2,
             )
         }
-        Text(
-            if (debt.valid) debtStateCopy(debt.state)
-            else "Not enough staged nights yet — at least five of the last 14 days are needed.",
-            fontFamily = Obs.prose,
-            fontSize = 13.sp,
-            color = colors.ink2,
-        )
+    }
+}
+
+/** The debt slider: quiet round-capped track, band-colored fill, white knob. */
+@Composable
+private fun DebtSlider(fraction: Float, band: Color, modifier: Modifier = Modifier) {
+    val colors = Obs.colors
+    Canvas(modifier.fillMaxWidth().height(16.dp)) {
+        val r = (size.height / 2f) - 1f
+        val cy = size.height / 2f
+        val x = r + fraction * (size.width - 2f * r)
+        drawLine(colors.rule, Offset(r, cy), Offset(size.width - r, cy), strokeWidth = 4f, cap = StrokeCap.Round)
+        if (fraction > 0f) {
+            drawLine(band, Offset(r, cy), Offset(x, cy), strokeWidth = 4f, cap = StrokeCap.Round)
+        }
+        drawCircle(colors.ink, radius = r, center = Offset(x, cy))
     }
 }
 
@@ -331,12 +382,9 @@ fun CardioCard(cardio: Cardio?, fitness: Fitness?, modifier: Modifier = Modifier
     }
 }
 
-internal fun debtStateCopy(state: String): String = when (state) {
-    "high" -> "Your sleep debt is high right now. Prioritize several consistent nights with enough sleep."
-    "moderate" -> "You've built up a moderate amount of sleep debt. A few longer nights can help you recover."
-    "low" -> "You're mostly meeting your sleep need, with a small amount left to recover."
-    else -> "You've met your sleep need consistently over the past two weeks."
-}
+// debtStateCopy lived here until redesign 7: the restyled debt card states the band
+// with the colored band word instead of a sentence, and the same advice already
+// fires through SleepCoaching.tips. Nothing else rendered it, so it is gone.
 
 internal fun illnessCopy(illness: IllnessResult): String = when (illness.status) {
     "MAJOR_SIGNS" -> "Several biomarkers are outside your normal range."
