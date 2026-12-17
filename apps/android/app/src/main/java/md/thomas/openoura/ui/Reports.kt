@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,6 +33,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -273,27 +275,14 @@ fun SleepReport(s: Summary, night: NightRow, modifier: Modifier = Modifier) {
             }
         }
         val asleep = times?.let { durationLabel(it.asleep) } ?: fmtMinutes(metrics?.asleepMin)
+        // Ticket 6: the six headline vitals moved into the "Key metrics" tile grid below
+        // the contributors; what stays here is the detail the tiles don't carry.
+        ReadoutRow(listOf(asleep to "asleep"))
+        ObsStat("time in bed", "${night.start ?: "-"} - ${night.end ?: "-"}  ·  ${night.timeInBedLabel()}")
         ReadoutRow(
             listOf(
-                asleep to "asleep",
-                (night.efficiency?.let { "${it.roundToInt()}%" } ?: "—") to "efficiency",
-            )
-        )
-        ObsStat("time in bed", "${night.start ?: "—"} – ${night.end ?: "—"}  ·  ${night.timeInBedLabel()}")
-        // Headline vitals — the same numbers the core already computes, surfaced as
-        // readouts instead of living only inside the polysomnograph lanes.
-        ReadoutRow(
-            listOf(
-                (night.rhr?.roundToInt()?.let { "$it bpm" } ?: "—") to "resting hr",
-                (night.lowestHr?.roundToInt()?.let { "$it bpm" } ?: "—") to "lowest hr",
-                (night.avgHr?.roundToInt()?.let { "$it bpm" } ?: "—") to "avg hr",
-            )
-        )
-        ReadoutRow(
-            listOf(
-                (night.spo2Mean?.roundToInt()?.let { "$it%" } ?: "—") to "blood oxygen",
-                (night.breathRate?.let { "%.1f /min".format(it) } ?: "—") to "breathing",
-                (night.skinTemp?.let { "%.1f °C".format(it) } ?: "—") to "skin temp",
+                (night.lowestHr?.roundToInt()?.let { "$it bpm" } ?: "-") to "lowest hr",
+                (night.breathRate?.let { "%.1f /min".format(it) } ?: "-") to "breathing",
             )
         )
         if (stages != null) {
@@ -349,35 +338,46 @@ fun SleepReport(s: Summary, night: NightRow, modifier: Modifier = Modifier) {
         }
 
         val contributors = remember(night) { ScoreContributors.of(night.sleepScore) }
+        val attention = remember(contributors) { ScoreContributors.attentionKey(contributors) }
         if (contributors.isNotEmpty()) {
-            Rule("sleep contributors")
-            Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {
+            SectionTitle("Sleep contributors")
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 for (c in contributors) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            Text(c.label, fontFamily = Obs.ui, fontSize = 13.sp, color = colors.ink)
+                    // The night's weak point reads "Pay attention" with a coral value and
+                    // bar fill, the way the capture flags one contributor per night.
+                    val weak = c.key == attention
+                    val rowStyle = ObsText.body.copy(fontSize = 14.5.sp)
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(c.label, style = rowStyle, color = colors.ink)
                             Spacer(Modifier.weight(1f))
                             Text(
-                                "${c.score}",
-                                fontFamily = Obs.ui, fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium, color = colors.ink,
+                                if (weak) "Pay attention" else c.value,
+                                style = rowStyle,
+                                color = if (weak) colors.bad else colors.ink,
                             )
-                            Text(
-                                "  ·  ${(c.weight * 100).roundToInt()}% of score",
-                                fontFamily = Obs.ui, fontSize = 11.sp, color = colors.muted,
-                            )
+                            // Chevron: visual affordance only — no drill-down in this ticket.
+                            Text(" ›", style = rowStyle, color = colors.muted)
                         }
-                        // Bar: filled proportion of the component score, on a hairline
-                        // track. Weights must be > 0, so each half renders only when
-                        // it has something to draw (a component scoring 100 has no track).
-                        Row(Modifier.fillMaxWidth()) {
-                            val frac = (c.score.coerceIn(0, 100)) / 100f
-                            if (frac > 0f) Box(Modifier.weight(frac).height(4.dp).background(colors.ink))
-                            if (frac < 1f) Box(
-                                Modifier.weight(1f - frac).height(4.dp)
-                                    .background(colors.rule.copy(alpha = 0.35f))
-                            )
+                        // Thin rounded bar under the row: ink fill on the rule track,
+                        // coral for the weak point. Fill fraction = the component score.
+                        val frac = (c.score.coerceIn(0, 100)) / 100f
+                        Box(
+                            Modifier.fillMaxWidth().height(4.dp)
+                                .background(colors.rule, RoundedCornerShape(2.dp)),
+                        ) {
+                            if (frac > 0f) {
+                                Box(
+                                    Modifier.fillMaxWidth(frac).fillMaxHeight()
+                                        .background(
+                                            if (weak) colors.bad else colors.ink,
+                                            RoundedCornerShape(2.dp),
+                                        ),
+                                )
+                            }
                         }
+                        // Caption stays visible (documented deviation: the capture hides
+                        // it behind the chevron); it keeps the transparent-scoring ethos.
                         Text(
                             c.caption,
                             fontFamily = Obs.ui, fontSize = 11.sp, color = colors.muted,
@@ -386,9 +386,31 @@ fun SleepReport(s: Summary, night: NightRow, modifier: Modifier = Modifier) {
                 }
                 night.sleepScore?.basis?.let {
                     Text(
-                        "Scored against $it — every threshold traces to a paper.",
+                        "Scored against $it - every threshold traces to a paper.",
                         fontFamily = Obs.prose, fontSize = 12.sp, color = colors.muted,
                     )
+                }
+            }
+        }
+
+        // Key metrics: the six headline vitals as raised tiles, 2 per row.
+        val tiles = remember(night) { keyMetricTiles(night) }
+        if (tiles.isNotEmpty()) {
+            SectionTitle("Key metrics")
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                for (pair in tiles.chunked(2)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        for ((label, value) in pair) {
+                            Column(
+                                Modifier.weight(1f).obsCard(padding = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(label.uppercase(), style = ObsText.tileLabel, color = colors.muted)
+                                Text(value, style = ObsText.tileValue, color = colors.ink)
+                            }
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
                 }
             }
         }
@@ -736,4 +758,37 @@ private fun bandAccent(label: String?): Color = when (label) {
     "Fair" -> Obs.colors.moderate
     "Poor" -> Obs.colors.bad
     else -> Obs.colors.muted
+}
+
+/**
+ * Sentence-case section header for the ticket-6 sections (capture: "Sleep contributors",
+ * "Key metrics"). Local on purpose — Atoms' global Rule() is off-limits this ticket.
+ */
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text,
+        style = TextStyle(
+            fontFamily = Obs.ui,
+            fontWeight = FontWeight.Normal,
+            fontSize = 18.sp,
+        ),
+        color = Obs.colors.ink,
+    )
+}
+
+/**
+ * The six key-metric tiles, in the capture's order: resting HR, average HR, blood oxygen,
+ * skin temp, time in bed, sleep efficiency. Each tile appears only when the night carries
+ * the value, so a sparse night simply shows fewer tiles (and no section when none).
+ */
+internal fun keyMetricTiles(night: NightRow): List<Pair<String, String>> {
+    val out = ArrayList<Pair<String, String>>()
+    night.rhr?.let { out.add("Resting heart rate" to "${it.roundToInt()} bpm") }
+    night.avgHr?.let { out.add("Average heart rate" to "${it.roundToInt()} bpm") }
+    night.spo2Mean?.let { out.add("Blood oxygen" to "${it.roundToInt()}%") }
+    night.skinTemp?.let { out.add("Skin temp" to "%.1f °C".format(it)) }
+    night.inBedH?.takeIf { it > 0 }?.let { out.add("Time in bed" to ScoreContributors.formatHM(it)) }
+    night.efficiency?.let { out.add("Sleep efficiency" to "${it.roundToInt()}%") }
+    return out
 }
