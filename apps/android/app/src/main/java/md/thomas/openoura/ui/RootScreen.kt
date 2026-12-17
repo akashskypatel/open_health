@@ -34,9 +34,9 @@ import md.thomas.openoura.data.VitalKind
 import kotlin.math.roundToInt
 
 /**
- * The home screen: one scrolling column, no bottom nav — the same shape as `RootView` in
- * apps/ios/OuraApp/OuraApp.swift. The hero is the most recent day; "show all N days"
- * opens the rest.
+ * The home screen: one scrolling column under the floating nav pill (NavPill.kt,
+ * ticket 3). The hero is the score-circle row + ideal-bedtime dial (BedtimeDial.kt,
+ * ticket 4); "show all N days" opens the rest.
  */
 @Composable
 fun RootScreen(
