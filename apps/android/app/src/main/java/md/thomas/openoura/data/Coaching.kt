@@ -137,3 +137,41 @@ object SleepCoaching {
         return if (total >= 60) "${total / 60}h ${"%02d".format(total % 60)}m" else "${total}m"
     }
 }
+
+/**
+ * Oura-style short imperative serif headline per coaching rule (redesign ticket 5): the
+ * dominant — i.e. top — tip decides the night's title; the score band is the fallback when
+ * no rule fires. Pure data, unit-tested; the report renders it in `Obs.serif`.
+ */
+fun headlineForRule(tipTitle: String): String = when (tipTitle) {
+    "Repay the deficit" -> "Bank more sleep"
+    "Protect your sleep window" -> "Protect your window"
+    "Tighten the window" -> "Tighten the window"
+    "Wind down earlier" -> "Wind down earlier"
+    "Calm the middle of the night" -> "Calm the night"
+    "Don't force it" -> "Don't force it"
+    "Settle the night" -> "Settle the night"
+    "Bank it" -> "Bank it"
+    else -> tipTitle
+}
+
+/** Fallback headline per score band, for nights no coaching rule fired on. */
+fun bandHeadline(score: Int?): String = when {
+    score == null -> "Tonight's plan"
+    score >= 85 -> "Keep it up"
+    score >= 70 -> "Hold the rhythm"
+    score >= 50 -> "Steady the week"
+    else -> "Start tonight"
+}
+
+/** The interpretation block's serif headline: dominant rule first, band fallback. */
+fun interpretationHeadline(tips: List<CoachingTip>, score: Int?): String =
+    tips.firstOrNull()?.let { headlineForRule(it.title) } ?: bandHeadline(score)
+
+/** Lead prose paragraph: the dominant tip's body, else the first interpretation line. */
+fun interpretationLead(tips: List<CoachingTip>, lines: List<String>): String? =
+    tips.firstOrNull()?.body ?: lines.firstOrNull()
+
+/** Long-form advice for the info callout: the remaining tips plus the interpretation. */
+fun interpretationLongForm(tips: List<CoachingTip>, lines: List<String>): List<String> =
+    tips.drop(1).map { it.line } + lines
