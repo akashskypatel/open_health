@@ -48,9 +48,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import md.thomas.openoura.R
 import md.thomas.openoura.data.BreathDisturbance
 import md.thomas.openoura.data.IdealBedtime
@@ -808,29 +805,15 @@ internal fun dayPageIndex(days: List<String>, day: String): Int =
     days.reversed().indexOf(day)
 
 /**
- * Ticket 33: the centered day-report header label — "Today"/"Yesterday" beside the newest
- * day, else a Proper-Case "Mon, Dec 15" (weekday + short date). One consistent format.
- * (The old dayStep/dayTabLabel tab math retired with the day strip — the pager walks days.)
+ * Ticket 33/37: the day-tab label — "Today"/"Yesterday" beside the newest day, else a
+ * compact "Dec 15" (the three tabs share one row; a weekday-long label wrapped to three
+ * lines on device). (The old dayStep tab math retired with the day strip — the pager walks days.)
  */
 internal fun dayHeaderLabel(day: String, days: List<String>): String {
     val newest = days.firstOrNull() ?: return day
     if (day == newest) return "Today"
     if (day == days.getOrNull(1)) return "Yesterday"
-    return weekdayShortDate(day)
-}
-
-/** "2026-12-15" → "Mon, Dec 15"; unparseable input passes through untouched. */
-internal fun weekdayShortDate(ymd: String): String {
-    val parts = ymd.split("-")
-    if (parts.size != 3) return ymd
-    val year = parts[0].toIntOrNull() ?: return ymd
-    val month = parts[1].toIntOrNull() ?: return ymd
-    val dom = parts[2].toIntOrNull() ?: return ymd
-    return try {
-        LocalDate.of(year, month, dom).format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US))
-    } catch (_: Exception) {
-        ymd
-    }
+    return shortDate(day)
 }
 
 /** "2026-12-16" → "Dec 16"; unparseable input passes through untouched. */
