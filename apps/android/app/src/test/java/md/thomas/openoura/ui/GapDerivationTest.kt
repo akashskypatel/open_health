@@ -76,12 +76,14 @@ class GapDerivationTest {
         val night = NightRow(
             // fullStages (not stages) so reportStages() skips the smoothing pass.
             fullStages = listOf(1, 0, 2), // one unclassified epoch → a hypnogram gap
+            // start_unix = 0 anchors the hypnogram on the lanes' 0-based unix-minute axis.
+            startUnix = 0L,
             seriesT = NightTimedSeries(
                 hr = listOf(listOf(0.0, 60.0), listOf(120.0, 61.0), listOf(360.0, 62.0)), // one gap
             ),
         )
         val win = NightWindow(0, 480, 480) // 8h night → 120s buckets
-        // 1 hypnogram gap + 1 timed gap = 2.
+        // 1 hypnogram gap [0.5,1.0] + 1 timed gap [2.0,6.0] = 2 (disjoint on one axis).
         assertEquals(2, overnightGaps(night, win).size)
     }
 
@@ -128,5 +130,46 @@ class GapDerivationTest {
     fun `separate windows stay separate`() {
         val merged = mergeGapWindows(listOf(SignalGap(0.0, 2.0), SignalGap(5.0, 7.0)))
         assertEquals(2, merged.size)
+    }
+
+    // ── single-axis union (ticket 34 follow-up 3) ───────────────────────────
+
+    @Test
+    fun `hypnogram and lane windows on one axis coalesce into one gap`() {
+        // start_unix/60 = 100000; hypnogram epoch 2 unclassified → [100001, 100001.5];
+        // the hr lane's gap [100001, 100002] overlaps it → one merged window.
+        val night = NightRow(
+            startUnix = 6000000L,
+            endUnix = 6006000L, // a 100-min night
+            fullStages = listOf(1, 2, 0, 3),
+            seriesT = NightTimedSeries(
+                hr = listOf(
+                    listOf(6000000.0, 60.0), listOf(6000030.0, 61.0),
+                    listOf(6000060.0, 62.0), listOf(6000120.0, 63.0),
+                ),
+            ),
+        )
+        val win = NightWindow(0, 100, 100) // 25s buckets → 37.5s threshold
+        val gaps = overnightGaps(night, win)
+        assertEquals(1, gaps.size)
+        assertEquals(100001.0, gaps[0].startMinute, 1e-6)
+        assertEquals(100002.0, gaps[0].endMinute, 1e-6)
+    }
+
+    @Test
+    fun `the union never exceeds the night span`() {
+        val night = NightRow(
+            startUnix = 6000000L,
+            endUnix = 6006000L, // a 100-min night
+            fullStages = listOf(1, 2, 0, 3, 0, 0, 4),
+            seriesT = NightTimedSeries(
+                hr = listOf(listOf(6000000.0, 60.0), listOf(6000090.0, 61.0), listOf(6000180.0, 62.0)),
+                hrv = listOf(listOf(6000000.0, 500.0), listOf(6000120.0, 501.0), listOf(6000240.0, 502.0)),
+            ),
+        )
+        val win = NightWindow(0, 100, 100)
+        val gaps = overnightGaps(night, win)
+        val totalMin = gaps.sumOf { it.endMinute - it.startMinute }
+        assertTrue(totalMin <= 100.0 + 1e-6)
     }
 }
