@@ -58,6 +58,19 @@ const val DIAL_START_DEG = 200f
 /** Arc sweep (degrees): a rainbow cap, slightly past horizontal at both ends. */
 const val DIAL_SWEEP_DEG = 180f
 
+/**
+ * Fraction of the sweep, at each end, over which the band's alpha ramps to 0 (ticket 25:
+ * the capture's stroke dissolves before both caps). Pure — unit-tested in BedtimeDialTest.
+ */
+const val ARC_END_FADE = 0.15f
+
+/** Alpha of the arc band at sweep fraction [t] (0..1): 1 in the middle, ramping to 0 at the caps. */
+internal fun arcFadeAlpha(t: Float, fade: Float = ARC_END_FADE): Float = when {
+    t < fade -> (t / fade).coerceIn(0f, 1f)
+    t > 1f - fade -> ((1f - t) / fade).coerceIn(0f, 1f)
+    else -> 1f
+}
+
 /** Pill box the bed glyph sits in; unchanged by ticket 22's artwork swap (pinned by DialArtTest). */
 internal val DIAL_PILL_WIDTH = 40.dp
 internal val DIAL_PILL_HEIGHT = 30.dp
@@ -116,7 +129,7 @@ private fun hourLabelStyle(color: Color): TextStyle =
  * vector in a translucent pill beside the knob.
  */
 @Composable
-fun BedtimeDial(bedtimeMin: Int, modifier: Modifier = Modifier, height: Dp = 200.dp) {
+fun BedtimeDial(bedtimeMin: Int, modifier: Modifier = Modifier, height: Dp = 340.dp) {
     val colors = Obs.colors
     val measurer = rememberTextMeasurer()
     BoxWithConstraints(modifier.fillMaxWidth().height(height)) {
@@ -124,17 +137,16 @@ fun BedtimeDial(bedtimeMin: Int, modifier: Modifier = Modifier, height: Dp = 200
         // receivers are Density (DrawScope is one too).
         val maxWDp = maxWidth
         val maxHDp = maxHeight
-        // Center sits below the middle so the 180° sweep reads as a rainbow cap, but
-        // high enough that the arc ends AND their hour labels stay inside the box:
-        // with cy=1.15h / radius=0.95h the bottom-end labels ("3", "4") fell past the
-        // bottom edge (emulator defect, redesign 10). Width caps the radius on wide
-        // screens so the cap never outgrows the reserved height.
+        // Ticket 25: the capture's arc is huge — it spans nearly the full width, so the
+        // radius is width-driven (0.46·W ≈ 92% of the width across the cap) with the
+        // height as the cap. The center sits below the middle so the 180° sweep reads as
+        // a rainbow cap while the end labels stay inside the box (redesign 10's defect).
         val cx = maxWDp / 2f
-        val cy = maxHDp * 0.78f
-        val radiusW = maxWDp * 0.40f
+        val cy = maxHDp * 0.72f
+        val radiusW = maxWDp * 0.46f
         val radiusH = maxHDp * 0.52f
         val radius = if (radiusW < radiusH) radiusW else radiusH
-        val labelR = radius + 14.dp
+        val labelR = radius + 16.dp
 
         fun posDp(angleDeg: Float, r: Dp): Pair<Dp, Dp> {
             val rad = Math.toRadians(angleDeg.toDouble())
@@ -145,15 +157,23 @@ fun BedtimeDial(bedtimeMin: Int, modifier: Modifier = Modifier, height: Dp = 200
             val ccx = cx.toPx()
             val ccy = cy.toPx()
             val rr = radius.toPx()
-            drawArc(
-                color = colors.rule,
-                topLeft = Offset(ccx - rr, ccy - rr),
-                size = Size(rr * 2, rr * 2),
-                startAngle = DIAL_START_DEG,
-                sweepAngle = DIAL_SWEEP_DEG,
-                useCenter = false,
-                style = Stroke(width = 16.dp.toPx(), cap = StrokeCap.Round),
-            )
+            // Ticket 25: the band dissolves before both caps — drawn as segments whose
+            // alpha ramps to 0 across the outer ~15% of each end (arcFadeAlpha), like the
+            // capture's stroke fading out. Butt caps keep the segments continuous.
+            val segments = 36
+            for (i in 0 until segments) {
+                val t0 = i.toFloat() / segments
+                val mid = (t0 + 0.5f / segments)
+                drawArc(
+                    color = colors.rule.copy(alpha = arcFadeAlpha(mid, ARC_END_FADE)),
+                    topLeft = Offset(ccx - rr, ccy - rr),
+                    size = Size(rr * 2, rr * 2),
+                    startAngle = DIAL_START_DEG + DIAL_SWEEP_DEG * t0,
+                    sweepAngle = DIAL_SWEEP_DEG / segments,
+                    useCenter = false,
+                    style = Stroke(width = 16.dp.toPx(), cap = StrokeCap.Butt),
+                )
+            }
             val rad = Math.toRadians(arcAngleDeg(bedtimeMin).toDouble())
             val knob = Offset(ccx + (cos(rad) * rr).toFloat(), ccy + (sin(rad) * rr).toFloat())
             // Ticket 22: the old radial glow is replaced by the sparkle vector overlay

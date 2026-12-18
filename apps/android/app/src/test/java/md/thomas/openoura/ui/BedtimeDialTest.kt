@@ -36,6 +36,17 @@ class BedtimeDialTest {
     }
 
     @Test
+    fun `arc band fades to zero across the outer fade fraction at both ends`() {
+        assertEquals(0f, arcFadeAlpha(0f), 1e-6f)
+        assertEquals(0.5f, arcFadeAlpha(ARC_END_FADE / 2f), 1e-6f)
+        assertEquals(1f, arcFadeAlpha(ARC_END_FADE), 1e-6f)
+        assertEquals(1f, arcFadeAlpha(0.5f), 1e-6f)
+        assertEquals(1f, arcFadeAlpha(1f - ARC_END_FADE), 1e-6f)
+        assertEquals(0.5f, arcFadeAlpha(1f - ARC_END_FADE / 2f), 1e-6f)
+        assertEquals(0f, arcFadeAlpha(1f), 1e-6f)
+    }
+
+    @Test
     fun `times outside the evening span clamp to the nearer arc end`() {
         // 19:00 is 60 min before the span starts → start end; 05:00 is 60 min past the
         // end → end end; noon is equidistant and takes the end.
