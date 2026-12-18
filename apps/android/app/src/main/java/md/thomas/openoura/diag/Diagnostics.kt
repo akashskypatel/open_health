@@ -110,6 +110,40 @@ object Diagnostics {
         onDisk + buffer.toString()
     }
 
+    /**
+     * The full copy/export payload: the live transcript plus every retained crash log,
+     * exactly what the sync sheet's "copy all" takes - and now the export file.
+     */
+    fun exportText(context: Context): String {
+        flush()
+        val crashes = previousCrashes(context).joinToString("\n\n") {
+            "── ${it.name} ──\n${it.readText()}"
+        }
+        return buildString {
+            append(transcript())
+            if (crashes.isNotEmpty()) {
+                append("\n\n══ previous crashes ══\n")
+                append(crashes)
+            }
+        }
+    }
+
+    /**
+     * Start the transcript over: buffer dropped, session log truncated, retained crash
+     * logs deleted (they are part of what copy/export shows, so clearing means clearing
+     * both). The act of clearing is itself logged, so the fresh transcript proves it ran.
+     */
+    fun clear(context: Context): Int {
+        synchronized(lock) {
+            buffer.setLength(0)
+            sessionFile?.writeText("")
+        }
+        var deleted = 0
+        previousCrashes(context).forEach { if (it.delete()) deleted++ }
+        log("diag", "diagnostics cleared ($deleted crash log(s) deleted)")
+        return deleted
+    }
+
     fun previousCrashes(context: Context): List<File> =
         File(File(context.filesDir, DIR), "crashes")
             .listFiles()?.sortedByDescending { it.lastModified() } ?: emptyList()

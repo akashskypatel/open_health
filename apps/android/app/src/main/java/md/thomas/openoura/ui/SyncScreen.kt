@@ -74,6 +74,7 @@ fun SyncScreen(ring: RingSync, onBack: () -> Unit, onSynced: () -> Unit) {
     var permissionNote by remember { mutableStateOf<String?>(null) }
     var importNote by remember { mutableStateOf<String?>(null) }
     var exportNote by remember { mutableStateOf<String?>(null) }
+    var diagNote by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     // Merge a database backup (e.g. from the desktop `oura` CLI) into the live store.
@@ -222,6 +223,25 @@ fun SyncScreen(ring: RingSync, onBack: () -> Unit, onSynced: () -> Unit) {
         }.getOrDefault(false)
         savedKeyNote = if (wrote) "key file written — keep it somewhere safe"
         else "couldn't write the file — use copy instead"
+    }
+
+    // Save the diagnostics transcript (plus any retained crash logs) to a text file the
+    // user picks - the paper trail for bug reports happens off the device (redesign 49).
+    val saveDiagnosticsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        if (uri == null) {
+            diagNote = "export cancelled."
+            return@rememberLauncherForActivityResult
+        }
+        val text = Diagnostics.exportText(context)
+        val wrote = runCatching {
+            context.contentResolver.openOutputStream(uri)?.use {
+                it.write(text.toByteArray())
+            } != null
+        }.getOrDefault(false)
+        diagNote = if (wrote) "exported ${formatBytes(text.length.toLong())} of diagnostics."
+        else "couldn't write the file — copy all still works."
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -559,6 +579,21 @@ fun SyncScreen(ring: RingSync, onBack: () -> Unit, onSynced: () -> Unit) {
                 Spacer(Modifier.weight(1f))
                 ActionRowInline("copy all") { copyDiagnostics(context) }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ActionRowInline("export") {
+                    saveDiagnosticsLauncher.launch(
+                        diagnosticsFileName(java.util.Date()),
+                    )
+                }
+                ActionRowInline("clear") {
+                    val deleted = Diagnostics.clear(context)
+                    diagNote = "Cleared the transcript" +
+                        if (deleted > 0) " and deleted $deleted crash log(s)." else "."
+                }
+            }
+            diagNote?.let {
+                Text(it, fontFamily = Obs.ui, fontSize = 11.sp, color = colors.ink2)
+            }
             if (showDiagnostics) {
                 val crashes = remember { Diagnostics.previousCrashes(context) }
                 if (crashes.isNotEmpty()) {
@@ -689,20 +724,20 @@ private fun syncPermissionsToRequest(context: Context): Array<String> {
 }
 
 private fun copyDiagnostics(context: Context) {
-    Diagnostics.flush()
-    val crashes = Diagnostics.previousCrashes(context).joinToString("\n\n") {
-        "── ${it.name} ──\n${it.readText()}"
-    }
-    val text = buildString {
-        append(Diagnostics.transcript())
-        if (crashes.isNotEmpty()) {
-            append("\n\n══ previous crashes ══\n")
-            append(crashes)
-        }
-    }
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    cm.setPrimaryClip(ClipData.newPlainText("open oura diagnostics", text))
+    cm.setPrimaryClip(ClipData.newPlainText("open oura diagnostics", Diagnostics.exportText(context)))
 }
+
+/**
+ * Default name for the diagnostics export file: sortable, collision-resistant, and the
+ * same stamp shape the crash log files already use.
+ */
+internal fun diagnosticsFileName(
+    date: java.util.Date,
+    format: java.text.SimpleDateFormat = java.text.SimpleDateFormat(
+        "yyyyMMdd-HHmmss", java.util.Locale.US,
+    ),
+): String = "openoura-diagnostics-${format.format(date)}.txt"
 
 /** Human-readable size for the export status line. */
 private fun formatBytes(bytes: Long): String = when {
