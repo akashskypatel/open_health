@@ -12,6 +12,10 @@
 //! *render* it: web `dashboard/web/app.js`, iOS `apps/ios/OuraApp/OuraApp.swift`. See
 //! `docs/clients.md`.
 
+// The per-night `json!` object below is one deeply-nested macro expansion; the extra
+// keys of redesign ticket 21 pushed it past the default recursion limit.
+#![recursion_limit = "256"]
+
 pub mod breath;
 pub mod hourly_hr;
 pub mod research_export;
@@ -500,6 +504,43 @@ fn spo2_pct(r: f64) -> f64 {
 
 fn mean(v: &[f64]) -> Option<f64> {
     (!v.is_empty()).then(|| v.iter().sum::<f64>() / v.len() as f64)
+}
+
+/// Minimum share of a main sleep's 30-s stage cells that must be classified
+/// (deep/light/rem/wake, i.e. 1..=4) to admit a Sleep Score for a night with
+/// staging holes — the ring simply stops staging stretches of some nights.
+/// Set just below what a ~2-3 h hole on a ~10 h night leaves (~73% coverage) so
+/// those nights score as the official app scores them, while half-empty staging
+/// still does not (redesign ticket 21).
+const PARTIAL_MIN_COVERAGE_PCT: f64 = 65.0;
+/// Minimum scored-asleep time for a partial-coverage score admission (2 h) —
+/// below that a holed window is scoring a nap, not a night (redesign ticket 21).
+const PARTIAL_MIN_ASLEEP_S: i32 = 2 * 3600;
+
+/// Whether this night gets a Sleep Score. Zero-hole nights always score; else the
+/// ring's own hypnogram must exist with either the pre-existing ≥90% coverage
+/// rule or ticket 21's partial-main-night admission (≥65% coverage AND ≥2 h
+/// scored asleep AND a main sleep). Sleep-DEBT accounting deliberately stays on
+/// the strict `complete_staging` gate — that lives with the caller, not here.
+fn night_is_scorable(
+    complete_staging: bool,
+    has_bundled_hypnogram: bool,
+    scored_asleep_s: i32,
+    coverage_pct: Option<f64>,
+    is_main_sleep: bool,
+) -> bool {
+    if complete_staging {
+        return true;
+    }
+    if !has_bundled_hypnogram {
+        return false;
+    }
+    let high_coverage_any_length =
+        scored_asleep_s > 0 && coverage_pct.is_some_and(|p| p >= 90.0);
+    let partial_main_night = is_main_sleep
+        && scored_asleep_s >= PARTIAL_MIN_ASLEEP_S
+        && coverage_pct.is_some_and(|p| p >= PARTIAL_MIN_COVERAGE_PCT);
+    high_coverage_any_length || partial_main_night
 }
 
 /// Nightly skin temperature (°C) via ecore's `nightly_temperature` (7-sample median
@@ -2661,8 +2702,13 @@ pub fn build_summary(
         } else {
             asleep_s
         };
-        let score_available = complete_staging
-            || (bundled.is_some() && scored_asleep_s > 0 && coverage_pct.is_some_and(|p| p >= 90.0));
+        let score_available = night_is_scorable(
+            complete_staging,
+            bundled.is_some(),
+            scored_asleep_s,
+            coverage_pct,
+            is_main_sleep,
+        );
         let mut night_json = json!({
             "date": date_label(start_unix, tz),
             "ymd": ymd_label(start_unix, tz),
@@ -2698,6 +2744,9 @@ pub fn build_summary(
             "staging_source": staging_source,
             "staging_coverage_pct": coverage_pct,
             "staging_complete": complete_staging,
+            // True when the score exists only because partial-coverage admission
+            // let a holed night through (ticket 21); clients may disclose it later.
+            "score_partial": !complete_staging && score_available,
             "restless_s": restless,
             "captured_unix": nt.captured_unix,
             // full-resolution hypnogram + aligned raw signals for the detail page's
@@ -3198,6 +3247,25 @@ pub fn build_summary(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn partial_coverage_main_nights_are_scored() {
+        // Redesign ticket 21: a 10h33m night with ~2h52m unclassified (≈73%
+        // coverage) and 5h50m scored asleep — the official app scores it; the old
+        // zero-hole-or-90 rule left the home chip on an em-dash.
+        assert!(night_is_scorable(false, true, 5 * 3600 + 50 * 60, Some(72.8), true));
+        // Half-empty staging still does not score.
+        assert!(!night_is_scorable(false, true, 5 * 3600, Some(50.0), true));
+        // A holed nap (short sleep, or not a main sleep) is not admitted either.
+        assert!(!night_is_scorable(false, true, PARTIAL_MIN_ASLEEP_S - 60, Some(72.8), true));
+        assert!(!night_is_scorable(false, true, 6 * 3600, Some(72.8), false));
+        // The pre-existing rules are untouched: zero holes always score, and a
+        // >=90% night of any length still scores.
+        assert!(night_is_scorable(true, false, 0, None, false));
+        assert!(night_is_scorable(false, true, 30 * 60, Some(95.0), false));
+        // No ring hypnogram at all -> nothing short of complete staging scores.
+        assert!(!night_is_scorable(false, false, 8 * 3600, Some(99.0), true));
+    }
 
     #[test]
     fn battery_headline_prefers_the_newest_dated_reading() {
