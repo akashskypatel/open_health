@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,6 +72,7 @@ import md.thomas.openoura.data.wakingActivityTimeline
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 // Full-page, research-grade sleep & activity reports — the Android counterpart to
 // apps/ios/OuraApp/Reports.swift and the web dashboard's `sleepReport`/`activityReport`.
@@ -111,17 +114,19 @@ fun DayReportScreen(
 ) {
     val colors = Obs.colors
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     // Ticket 35: the report's MODE follows the route — startOnSleep is the single source
     // of truth (the old internal flag was keyed on the day alone, which broke same-day
     // bottom-nav Sleep↔Activity switching).
-    // Ticket 33: day navigation is a horizontal pager over s.days (newest left-most,
-    // swipe left goes back in time), seeded from the route's day; the centered label
-    // above the pages reflects the current page.
+    // Ticket 37: the pager runs OLDEST→NEWEST (s.days.reversed()) so swipe-left (pager
+    // advances) lands on the NEXT/newer day and swipe-right on the PREVIOUS/older day —
+    // the user's explicit correction. The day tabs below animate between pages.
     val days = s.days
+    val pages = days.reversed()
     val pagerState = rememberPagerState(
-        initialPage = days.indexOf(day).coerceAtLeast(0),
-    ) { days.size }
-    val currentDay = days.getOrNull(pagerState.currentPage) ?: day
+        initialPage = dayPageIndex(days, day).coerceAtLeast(0),
+    ) { pages.size }
+    val currentDay = pages.getOrNull(pagerState.currentPage) ?: day
 
     Column(modifier.fillMaxSize().background(colors.paper)) {
         // Top bar: back arrow, centered page title, share — the capture's minimal header.
@@ -165,27 +170,39 @@ fun DayReportScreen(
                 )
             }
         }
-        // Ticket 33: the day strip is gone — the current day's label sits centered under
-        // the title. Ticket 32: no Sleep/Activity segment anywhere; the bottom nav
-        // switches modes and the route flag drives which report each page shows.
-        Box(
+        // Ticket 37: official-style day tabs — the adjacent days as tappable labels around
+        // the active one (older neighbor left, newer neighbor right, both muted), the
+        // current day ink + the 2dp underline (house active grammar). Tap animates the
+        // pager to that day. No Sleep/Activity segment (ticket 32); the route flag drives
+        // which report each page shows.
+        Row(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                dayHeaderLabel(currentDay, days),
-                modifier = Modifier.align(Alignment.Center),
-                fontFamily = Obs.prose,
-                fontSize = 15.sp,
-                color = colors.ink,
-            )
+            val pageIndex = pagerState.currentPage
+            val olderIdx = pageIndex - 1
+            if (olderIdx >= 0) {
+                DayTab(dayHeaderLabel(pages[olderIdx], days), active = false) {
+                    scope.launch { pagerState.animateScrollToPage(olderIdx) }
+                }
+            }
+            DayTab(dayHeaderLabel(currentDay, days), active = true) {}
+            val newerIdx = pageIndex + 1
+            if (newerIdx < pages.size) {
+                DayTab(dayHeaderLabel(pages[newerIdx], days), active = false) {
+                    scope.launch { pagerState.animateScrollToPage(newerIdx) }
+                }
+            }
         }
-        // Ticket 33: days page horizontally — newest left-most, swipe left goes back in
-        // time. Each page is that day's report; vertical scroll stays inside the page.
+        // Ticket 37: pages run oldest→newest — swipe left advances to the newer day, swipe
+        // right back to the older one. Each page is that day's report; vertical scroll
+        // stays inside the page.
         HorizontalPager(
             state = pagerState,
             modifier = Modifier.fillMaxSize(),
         ) { page ->
-            val d = days[page]
+            val d = pages[page]
             LazyColumn(
                 // Ticket 29: clear the floating nav at max scroll (pill band + system inset).
                 contentPadding = PaddingValues(
@@ -210,6 +227,33 @@ fun DayReportScreen(
     }
 }
 
+/** One day-tab slot: label over a 2dp underline; the active tab carries the ink underline
+ *  (house active grammar, ticket 37). */
+@Composable
+private fun DayTab(label: String, active: Boolean, onClick: () -> Unit) {
+    val colors = Obs.colors
+    // IntrinsicSize.Min pins the column to its label's width: the underline's
+    // fillMaxWidth() would otherwise resolve against the Row's remaining width and
+    // stretch the active tab past the screen edge (emulator defect, redesign 5b).
+    Column(
+        Modifier.width(IntrinsicSize.Min).clickable(onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            label,
+            fontFamily = Obs.prose,
+            fontSize = 14.sp,
+            color = if (active) colors.ink else colors.muted,
+        )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(2.dp)
+                .background(if (active) colors.ink else Color.Transparent),
+        )
+    }
+}
 
 
 @Composable
@@ -754,7 +798,14 @@ internal fun sleepInterpretation(night: NightRow, m: md.thomas.openoura.data.Sle
     return out
 }
 
-// ── ticket 5/33: day labels, share copy and band color — pure, unit-tested ─────
+// ── ticket 5/33/37: day labels, share copy and band color — pure, unit-tested ───
+
+/**
+ * Ticket 37: page index of [day] when the pager pages OLDEST→NEWEST (s.days.reversed()).
+ * Higher index = newer day, so swipe-left (pager advances) moves toward newer days.
+ */
+internal fun dayPageIndex(days: List<String>, day: String): Int =
+    days.reversed().indexOf(day)
 
 /**
  * Ticket 33: the centered day-report header label — "Today"/"Yesterday" beside the newest

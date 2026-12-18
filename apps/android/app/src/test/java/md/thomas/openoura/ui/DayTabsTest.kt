@@ -30,6 +30,17 @@ class DayTabsTest {
     }
 
     @Test
+    fun `reversed day index maps newest-first days to oldest-first pages`() {
+        val days = listOf("2026-12-16", "2026-12-15", "2026-12-14")
+        // Pages run oldest→newest = [14, 15, 16]; higher index = newer day, so
+        // swipe-left (pager advances) moves toward newer days.
+        assertEquals(2, dayPageIndex(days, "2026-12-16")) // newest → right-most page
+        assertEquals(1, dayPageIndex(days, "2026-12-15"))
+        assertEquals(0, dayPageIndex(days, "2026-12-14")) // oldest → left-most page
+        assertEquals(-1, dayPageIndex(days, "2026-01-01")) // unknown day
+    }
+
+    @Test
     fun `short dates parse ymd and pass junk through`() {
         assertEquals("Dec 16", shortDate("2026-12-16"))
         assertEquals("Jan 1", shortDate("2026-01-01"))
