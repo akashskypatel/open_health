@@ -166,9 +166,12 @@ fun BedtimeBar(bedtimeMin: Int, modifier: Modifier = Modifier) {
                     }
                 }
                 // The marker rides centered ON the band, drawn on top so the band and any
-                // nearest tick underlap it and it stays readable.
+                // nearest tick underlap it and it stays readable. The align is required:
+                // a Box child defaults to TopStart (device-pass defect, round 6).
                 Box(
-                    Modifier.size(BAR_MARKER_PILL_WIDTH, BAR_MARKER_PILL_HEIGHT)
+                    Modifier
+                        .align(Alignment.Center)
+                        .size(BAR_MARKER_PILL_WIDTH, BAR_MARKER_PILL_HEIGHT)
                         .background(colors.quiet.copy(alpha = 0.75f), RoundedCornerShape(999.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
