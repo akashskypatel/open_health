@@ -63,8 +63,8 @@ data class NightSeries(
 /**
  * The time-true twin of [NightSeries] (ticket 34 follow-up): `[unix_s, value]` points per
  * lane, bucketed into 240 equal-time buckets by the core, so a stretch with no samples
- * stays a gap instead of being spread evenly. Feeds the gap affordance, not the lanes'
- * drawing — the polysomnograph still renders the flat [NightSeries].
+ * stays a gap instead of being spread evenly. Ticket 41: the polysomnograph lanes now draw
+ * from these points (breaking at the gaps), and the same windows feed the gap affordance.
  */
 @Serializable
 data class NightTimedSeries(

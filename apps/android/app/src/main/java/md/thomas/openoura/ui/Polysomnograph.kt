@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import md.thomas.openoura.R
 import md.thomas.openoura.data.NightRow
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -63,7 +64,14 @@ private val LANE_H = 44.dp
 // 8dp of tick marks + the 12-hour label row under them (capture 1000029898).
 private val AXIS_H = 26.dp
 
-private class SignalLane(val v: List<Double>, val color: Color, val dp: Int, val span: List<Double>)
+/**
+ * Ticket 41: a time-true lane's drawing data. `points` are the lane's samples on the night
+ * window's plot-fraction axis (0 = window start, 1 = window end); `runs` are the plotted
+ * segments — `points` split at the lane's real gaps by the standalone charts' break
+ * mechanism, so the line breaks exactly where the gap icon says data is missing.
+ */
+private class TimedSignal(val points: List<SignalPoint>, val runs: List<List<SignalPoint>>)
+private class SignalLane(val v: List<Double>, val color: Color, val dp: Int, val span: List<Double>, val timed: TimedSignal? = null)
 private class Lane(val label: String, val unit: String, val signal: SignalLane?, val stages: List<Int>?)
 
 @Composable
@@ -318,6 +326,50 @@ internal fun mergeGapWindows(gaps: List<SignalGap>): List<SignalGap> {
     return out
 }
 
+// ── ticket 41: time-true lane drawing — pure, unit-tested ──
+
+/**
+ * Map one time-true lane's `[unix_s, value]` points onto the night window's plot axis —
+ * the same fraction the scrubber and the time axis use (0 = window start, 1 = window end):
+ * `minute = (unix_s/60 - anchorUnixMinute) / spanMinutes`. The anchor is the night's start
+ * on the unix-minute axis (`start_unix/60`), so a point's fraction lines up with the gap
+ * windows and the clock bubble. Pure.
+ */
+internal fun timedLanePoints(points: List<List<Double>>, anchorUnixMinute: Double, spanMinutes: Double): List<SignalPoint> {
+    if (spanMinutes <= 0.0) return emptyList()
+    val out = ArrayList<SignalPoint>(points.size)
+    for (p in points) {
+        val unix = p.firstOrNull() ?: continue
+        val value = p.getOrNull(1) ?: continue
+        out.add(SignalPoint((unix / 60.0 - anchorUnixMinute) / spanMinutes, value))
+    }
+    return out
+}
+
+/**
+ * The lane's gap windows ([timedLaneGaps] epoch-minutes) onto the same plot-fraction axis
+ * as [timedLanePoints], so the split and the points share one axis. Pure.
+ */
+internal fun timedGapFractions(gaps: List<SignalGap>, anchorUnixMinute: Double, spanMinutes: Double): List<SignalGap> {
+    if (spanMinutes <= 0.0) return emptyList()
+    return gaps.map {
+        SignalGap((it.startMinute - anchorUnixMinute) / spanMinutes, (it.endMinute - anchorUnixMinute) / spanMinutes)
+    }
+}
+
+/**
+ * The plotted runs of a time-true lane: the standalone charts' break mechanism
+ * ([splitRunsByGaps], ticket 8 grammar) over the lane's time-true points and its
+ * [timedLaneGaps] windows, mapped onto the plot axis. The SAME windows feed the section's
+ * gap icon ([overnightGaps]), so the icon's gaps and the line's breaks can never disagree —
+ * single source of truth. Pure.
+ */
+internal fun timedLaneRuns(points: List<List<Double>>, gaps: List<SignalGap>, anchorUnixMinute: Double, spanMinutes: Double): List<List<SignalPoint>> {
+    val pts = timedLanePoints(points, anchorUnixMinute, spanMinutes)
+    if (pts.isEmpty()) return emptyList()
+    return splitRunsByGaps(pts, timedGapFractions(gaps, anchorUnixMinute, spanMinutes))
+}
+
 @Composable
 private fun LaneRow(lane: Lane, cursorF: Float?) {
     val colors = Obs.colors
@@ -451,35 +503,71 @@ private fun SignalCanvas(s: SignalLane, ruleColor: Color) {
         val hi = v.max()
         val rng = max(hi - lo, 1e-6)
         val pad = 5f
-        fun pt(i: Int) = Offset(
-            (size.width * (s.span[0] + (s.span[1] - s.span[0]) * i / (v.size - 1).toDouble())).toFloat(),
-            pad + (1f - ((v[i] - lo) / rng).toFloat()) * (size.height - 2 * pad),
-        )
+        fun yOf(value: Double) = pad + (1f - ((value - lo) / rng).toFloat()) * (size.height - 2 * pad)
+        val timed = s.timed
+        if (timed != null) {
+            // Ticket 41: time-true drawing — each run is a polyline at its real x positions,
+            // so the line breaks at the lane's real gaps instead of inventing values.
+            fun xOf(p: SignalPoint) = (size.width * p.minute.toFloat()).coerceIn(0f, size.width)
+            val lines = ArrayList<Path>()
+            for (run in timed.runs) {
+                if (run.size < 2) continue
+                val line = Path().apply {
+                    moveTo(xOf(run[0]), yOf(run[0].value))
+                    for (i in 1 until run.size) lineTo(xOf(run[i]), yOf(run[i].value))
+                }
+                val area = Path().apply {
+                    addPath(line)
+                    lineTo(xOf(run.last()), size.height)
+                    lineTo(xOf(run[0]), size.height)
+                    close()
+                }
+                drawPath(area, s.color.copy(alpha = 0.10f))
+                lines.add(line)
+            }
+            val mean = v.sum() / v.size
+            val my = yOf(mean)
+            val x0 = (size.width * s.span[0].toFloat()).coerceIn(0f, size.width)
+            val x1 = (size.width * s.span[1].toFloat()).coerceIn(0f, size.width)
+            drawLine(
+                s.color.copy(alpha = 0.4f),
+                Offset(x0, my),
+                Offset(x1, my),
+                strokeWidth = 0.6f,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f, 3f)),
+            )
+            for (line in lines) drawPath(line, s.color, style = Stroke(1.3f))
+        } else {
+            // Flat fallback (unchanged): evenly-spread index mapping.
+            fun pt(i: Int) = Offset(
+                (size.width * (s.span[0] + (s.span[1] - s.span[0]) * i / (v.size - 1).toDouble())).toFloat(),
+                yOf(v[i]),
+            )
+            val line = Path().apply {
+                moveTo(pt(0).x, pt(0).y)
+                for (i in 1 until v.size) lineTo(pt(i).x, pt(i).y)
+            }
+            val x0 = (size.width * s.span[0]).toFloat()
+            val x1 = (size.width * s.span[1]).toFloat()
+            val area = Path().apply {
+                addPath(line)
+                lineTo(x1, size.height)
+                lineTo(x0, size.height)
+                close()
+            }
+            drawPath(area, s.color.copy(alpha = 0.10f))
 
-        val line = Path().apply {
-            moveTo(pt(0).x, pt(0).y)
-            for (i in 1 until v.size) lineTo(pt(i).x, pt(i).y)
+            val mean = v.sum() / v.size
+            val my = pad + (1f - ((mean - lo) / rng).toFloat()) * (size.height - 2 * pad)
+            drawLine(
+                s.color.copy(alpha = 0.4f),
+                Offset(x0, my),
+                Offset(x1, my),
+                strokeWidth = 0.6f,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f, 3f)),
+            )
+            drawPath(line, s.color, style = Stroke(1.3f))
         }
-        val x0 = (size.width * s.span[0]).toFloat()
-        val x1 = (size.width * s.span[1]).toFloat()
-        val area = Path().apply {
-            addPath(line)
-            lineTo(x1, size.height)
-            lineTo(x0, size.height)
-            close()
-        }
-        drawPath(area, s.color.copy(alpha = 0.10f))
-
-        val mean = v.sum() / v.size
-        val my = pad + (1f - ((mean - lo) / rng).toFloat()) * (size.height - 2 * pad)
-        drawLine(
-            s.color.copy(alpha = 0.4f),
-            Offset(x0, my),
-            Offset(x1, my),
-            strokeWidth = 0.6f,
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f, 3f)),
-        )
-        drawPath(line, s.color, style = Stroke(1.3f))
     }
 }
 
@@ -488,20 +576,44 @@ private fun buildLanes(night: NightRow, chart: Color): List<Lane> {
     night.reportStages()?.let {
         out.add(Lane("Hypnogram", "", null, it))
     }
-    fun sig(label: String, unit: String, v: List<Double>?, dp: Int = 0, span: List<Double>? = null) {
+    // Ticket 41: the time-true lanes draw from series_t on the night window's minute axis
+    // — the same axis the gap windows use — and break at the lane's real gaps. The anchor
+    // (start_unix/60) places them; the per-lane gaps come from the SAME timedLaneGaps the
+    // section's gap icon reports, so the icon and the visuals can't disagree.
+    val win = nightWindow(night)
+    val t = night.seriesT
+    val anchor = night.startUnix?.let { it / 60.0 }
+    val spanMin = win.span.toDouble()
+    val bucketSeconds = win.span * 60.0 / TIMED_BUCKETS
+    fun sig(label: String, unit: String, v: List<Double>?, dp: Int = 0, span: List<Double>? = null, timedPts: List<List<Double>>? = null) {
+        // Time-true path: series_t present for this lane and an anchor to place it. A run
+        // of at least two points is required to draw a line; otherwise fall through to flat.
+        if (anchor != null && timedPts != null && timedPts.size > 1) {
+            val gaps = timedLaneGaps(timedPts, bucketSeconds)
+            val pts = timedLanePoints(timedPts, anchor, spanMin)
+            val runs = timedLaneRuns(timedPts, gaps, anchor, spanMin)
+            if (runs.any { it.size >= 2 }) {
+                val f0 = pts.minOf { it.minute }
+                val f1 = pts.maxOf { it.minute }
+                out.add(Lane(label, unit, SignalLane(pts.map { it.value }, chart, dp, listOf(f0, f1), TimedSignal(pts, runs)), null))
+                return
+            }
+        }
+        // Flat fallback (ticket 41): no series_t (older core) or nothing drawable from it —
+        // the current evenly-spread rendering; never blank a lane.
         if (v == null || v.size <= 1) return
         // `temp_span` records the actual coverage inside an extended sleep window, so we
         // leave a visible gap after the last trustworthy sample rather than stretching the
         // series across the whole night. See docs/clients.md.
         val coverage = span?.takeIf { it.size == 2 } ?: listOf(0.0, 1.0)
-        out.add(Lane(label, unit, SignalLane(v, chart, dp, coverage), null))
+        out.add(Lane(label, unit, SignalLane(v, chart, dp, coverage, null), null))
     }
     val s = night.series
-    sig("Heart rate", "bpm", s?.hr)
-    sig("HRV", "ms", s?.hrv)
-    sig("Blood O₂", "%", s?.spo2)
-    sig("Skin temp", "°C", s?.temp, dp = 1, span = s?.tempSpan)
-    sig("Motion", "s", s?.motion)
+    sig("Heart rate", "bpm", s?.hr, timedPts = t?.hr)
+    sig("HRV", "ms", s?.hrv, timedPts = t?.hrv)
+    sig("Blood O₂", "%", s?.spo2, timedPts = t?.spo2)
+    sig("Skin temp", "°C", s?.temp, dp = 1, span = s?.tempSpan, timedPts = t?.temp)
+    sig("Motion", "s", s?.motion, timedPts = t?.motion)
     return out
 }
 
@@ -516,6 +628,12 @@ private fun gutterValue(lane: Lane, cursorF: Float?): String {
     if (cursorF != null) {
         val f = cursorF.toDouble()
         if (f < s.span[0] || f > s.span[1]) return "—"
+        val timed = s.timed
+        if (timed != null) {
+            // Ticket 41: the nearest time-true sample to the cursor's position.
+            val v = timed.points.minByOrNull { abs(it.minute - f) }?.value ?: return "—"
+            return "${format(v)} ${lane.unit}"
+        }
         val local = (f - s.span[0]) / max(1e-9, s.span[1] - s.span[0])
         val v = s.v[(local * (s.v.size - 1)).toInt().coerceIn(0, s.v.size - 1)]
         return "${format(v)} ${lane.unit}"
