@@ -137,6 +137,10 @@ data class NightRow(
     val stages: List<Int>? = null,
     val series: NightSeries? = null,
     @SerialName("series_t") val seriesT: NightTimedSeries? = null,
+    // The night's absolute unix bounds (ticket 34 follow-up 3): the anchor that puts the
+    // hypnogram's stage-origin epochs onto the timed lanes' unix-minute axis.
+    @SerialName("start_unix") val startUnix: Long? = null,
+    @SerialName("end_unix") val endUnix: Long? = null,
 ) {
     val id: String get() = (date ?: "") + (start ?: "")
     val timeline: List<Int>? get() = fullStages?.takeIf { it.isNotEmpty() } ?: stages

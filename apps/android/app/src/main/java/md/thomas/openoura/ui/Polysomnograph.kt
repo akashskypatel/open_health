@@ -180,21 +180,24 @@ internal fun timedLaneGaps(points: List<List<Double>>, bucketSeconds: Double, ga
 /**
  * The hypnogram's gap source: runs of unclassified epochs (stage codes outside 1..4) —
  * the same epochs HypnoCanvas leaves empty and breaks. Epochs are 30 s, so a run from
- * epoch i to epoch j-1 is the window [start + i·0.5, start + j·0.5] minutes from the
- * night's start. Pure.
+ * epoch i to epoch j-1 is the window [base + i·0.5, base + j·0.5], where base is the
+ * night's start on the lanes' unix-minute axis (start_unix/60) — ticket 34 follow-up 3
+ * puts the hypnogram on the same axis the time-true lanes use so the merge is meaningful.
+ * The stage origin is approximated by start_unix, so a ±1 min rounding nicety is fine.
+ * Pure.
  */
-internal fun hypnogramGaps(stages: List<Int>, startMinute: Double): List<SignalGap> {
+internal fun hypnogramGaps(stages: List<Int>, startUnixMinute: Double): List<SignalGap> {
     val out = ArrayList<SignalGap>()
     var runStart = -1
     for (i in stages.indices) {
         val unclassified = stages[i] !in 1..4
         if (unclassified && runStart < 0) runStart = i
         if (!unclassified && runStart >= 0) {
-            out.add(SignalGap(startMinute + runStart * 0.5, startMinute + i * 0.5))
+            out.add(SignalGap(startUnixMinute + runStart * 0.5, startUnixMinute + i * 0.5))
             runStart = -1
         }
     }
-    if (runStart >= 0) out.add(SignalGap(startMinute + runStart * 0.5, startMinute + stages.size * 0.5))
+    if (runStart >= 0) out.add(SignalGap(startUnixMinute + runStart * 0.5, startUnixMinute + stages.size * 0.5))
     return out
 }
 
@@ -214,8 +217,25 @@ internal fun overnightGaps(night: NightRow, win: NightWindow): List<SignalGap> {
         out += timedLaneGaps(t.temp, bucketSeconds)
         out += timedLaneGaps(t.motion, bucketSeconds)
     }
-    night.reportStages()?.let { out += hypnogramGaps(it, win.a.toDouble()) }
-    return mergeGapWindows(out)
+    // Ticket 34 follow-up 3: put the hypnogram's epochs on the lanes' unix-minute axis
+    // (start_unix/60 + epoch offset) so mergeGapWindows is meaningful across both. Without
+    // start_unix there is no anchor, so the hypnogram stays off-axis and is left out.
+    val startUnixMinute = night.startUnix?.let { it / 60.0 }
+    if (startUnixMinute != null) {
+        night.reportStages()?.let { out += hypnogramGaps(it, startUnixMinute) }
+    }
+    // Safety clamp: the union can never exceed the night's own span [start_unix, end_unix].
+    val hi = night.endUnix?.let { it / 60.0 }
+    val bounded = if (startUnixMinute != null && hi != null) {
+        out.mapNotNull { g ->
+            val s = max(g.startMinute, startUnixMinute)
+            val e = min(g.endMinute, hi)
+            if (e > s) SignalGap(s, e) else null
+        }
+    } else {
+        out
+    }
+    return mergeGapWindows(bounded)
 }
 
 /**
