@@ -24,12 +24,13 @@ import md.thomas.openoura.R
 import md.thomas.openoura.data.VitalKind
 
 /**
- * The Oura app's floating bottom-navigation pill + sparkle FAB (design spec §3,
+ * The Oura app's floating bottom-navigation pill + sync FAB (design spec §3,
  * captures 1000029895-901): four icon slots in a borderless capsule over the page, the
  * active slot underlined, and a circular green FAB to the right. The slots map onto the
  * app's existing destinations (ticket 3): moon → the latest night's sleep report,
  * flame → its activity report, heart/pulse → the heart-rate / HRV trends, and the
- * sparkle FAB → Sync.
+ * sync FAB → Sync. (Ticket 20 swapped every glyph to the user's SVG artwork as
+ * vector drawables; the tinting pipeline is unchanged.)
  *
  * The route<->slot mapping and pill visibility are pure functions (tabFor / routeFor /
  * pillVisible) so they can be unit-tested without Compose.
@@ -85,7 +86,7 @@ fun NavPill(
             NavSlot(NavTab.Heart, selected, onSelect)
             NavSlot(NavTab.Hrv, selected, onSelect)
         }
-        // Sparkle FAB — Sync. The capture tints it deep green (#2A433F) with a light glyph.
+        // Sync FAB — the capture tints it deep green (#2A433F) with a light glyph.
         Box(
             Modifier
                 .size(48.dp)
@@ -94,7 +95,7 @@ fun NavPill(
             contentAlignment = Alignment.Center,
         ) {
             Image(
-                painterResource(R.drawable.nav_sparkle), "sync",
+                painterResource(R.drawable.nav_sync), "sync",
                 Modifier.size(24.dp),
                 colorFilter = ColorFilter.tint(c.ink),
             )
