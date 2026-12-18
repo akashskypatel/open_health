@@ -229,11 +229,12 @@ fun DayReportScreen(
 @Composable
 private fun DayTab(label: String, active: Boolean, onClick: () -> Unit) {
     val colors = Obs.colors
-    // IntrinsicSize.Min pins the column to its label's width: the underline's
+    // IntrinsicSize.Max pins the column to the label's single-line width: the underline's
     // fillMaxWidth() would otherwise resolve against the Row's remaining width and
     // stretch the active tab past the screen edge (emulator defect, redesign 5b).
+    // (Min was wrong - it pins to the LONGEST WORD, so "Dec 15" wrapped to two lines.)
     Column(
-        Modifier.width(IntrinsicSize.Min).clickable(onClick = onClick),
+        Modifier.width(IntrinsicSize.Max).clickable(onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
