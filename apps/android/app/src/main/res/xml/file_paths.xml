@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Files the app hands to other apps via ACTION_SEND (diagnostics share). Nothing
+         else in the app's private storage is ever reachable through this provider. -->
+    <cache-path name="diagnostics_share" path="diagnostics-share/" />
+</paths>

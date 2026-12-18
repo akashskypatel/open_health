@@ -590,6 +590,28 @@ fun SyncScreen(ring: RingSync, onBack: () -> Unit, onSynced: () -> Unit) {
                     diagNote = "Cleared the transcript" +
                         if (deleted > 0) " and deleted $deleted crash log(s)." else "."
                 }
+                ActionRowInline("share") {
+                    // Write the same payload to a cache file the FileProvider can expose
+                    // (and only that folder), then hand it straight to the share sheet -
+                    // no save-then-attach detour (redesign 50).
+                    val outcome = runCatching {
+                        val dir = java.io.File(context.cacheDir, "diagnostics-share").apply { mkdirs() }
+                        dir.listFiles()?.forEach { it.delete() }
+                        val name = diagnosticsFileName(java.util.Date())
+                        java.io.File(dir, name).writeText(Diagnostics.exportText(context))
+                        val uri = androidx.core.content.FileProvider.getUriForFile(
+                            context, "${context.packageName}.fileprovider", java.io.File(dir, name),
+                        )
+                        val send = android.content.Intent(android.content.Intent.ACTION_SEND)
+                            .setType("text/plain")
+                            .putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                            .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        context.startActivity(android.content.Intent.createChooser(send, null))
+                        name
+                    }
+                    diagNote = outcome.getOrNull()?.let { "opened the share sheet with $it." }
+                        ?: "couldn't start the share: ${outcome.exceptionOrNull()?.message}"
+                }
             }
             diagNote?.let {
                 Text(it, fontFamily = Obs.ui, fontSize = 11.sp, color = colors.ink2)
