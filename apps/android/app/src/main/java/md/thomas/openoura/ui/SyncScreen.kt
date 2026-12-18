@@ -41,7 +41,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import md.thomas.openoura.ble.BlePermissions
+import md.thomas.openoura.ble.FeatureRowDisplay
+import md.thomas.openoura.ble.RingFeature
+import md.thomas.openoura.ble.RingFeatureTable
+import md.thomas.openoura.ble.RingFeatures
 import md.thomas.openoura.ble.RingSync
+import md.thomas.openoura.ble.SyncEngine
+import md.thomas.openoura.ble.displayNote
+import md.thomas.openoura.ble.rowDisplay
+import md.thomas.openoura.ble.switchOn
 import md.thomas.openoura.diag.Diagnostics
 import md.thomas.openoura.store.DatabaseExport
 import md.thomas.openoura.store.DatabaseImport
@@ -119,6 +127,72 @@ fun SyncScreen(ring: RingSync, onBack: () -> Unit, onSynced: () -> Unit) {
         } else {
             permissionNote = BlePermissions.rationale()
         }
+    }
+
+    // Ring features (redesign 45): the display fallback starts from what was last set on
+    // this phone; the ring's own answers replace it when a session reads them. One tap =
+    // one short-lived session (RingFeatures.applyToggle); the segment only moves when the
+    // ring actually accepted the change, so a refusal leaves the row where it was.
+    val featureStates = remember {
+        mutableStateOf(
+            RingFeatureTable.toggleable.associate { f -> f.id to RingFeatures.displayFromPrefs(context, f.id) }
+        )
+    }
+    var pendingFeature by remember { mutableStateOf<UByte?>(null) }
+    var pendingToggle by remember { mutableStateOf<Pair<UByte, Boolean>?>(null) }
+    val featureNotes = remember { mutableStateOf<Map<UByte, FeatureNote>>(emptyMap()) }
+
+    fun setFeatureNote(feature: UByte, note: FeatureNote) {
+        featureNotes.value = featureNotes.value + (feature to note)
+    }
+
+    fun applyFeatureToggle(feature: UByte, on: Boolean) {
+        pendingFeature = feature
+        setFeatureNote(feature, FeatureNote("applying…", false))
+        scope.launch {
+            val result = RingFeatures.applyToggle(context, scope, feature, on)
+            pendingFeature = null
+            setFeatureNote(feature, FeatureNote(result.line, result.bad))
+            val states = featureStates.value.toMutableMap()
+            result.confirmed.forEach { (id, mode) ->
+                states[id] = rowDisplay(mode, RingFeatures.lastSet(context, id))
+            }
+            states[feature] = rowDisplay(result.confirmed[feature], RingFeatures.lastSet(context, feature))
+            featureStates.value = states
+        }
+    }
+
+    // Feature toggles need only the BLE grants (no ongoing notification — the session is
+    // seconds long), so they ask for a different set than the sync button and, unlike it,
+    // never start a sync afterwards: the grant callback just applies the pending tap.
+    val featurePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ ->
+        val pending = pendingToggle
+        pendingToggle = null
+        if (BlePermissions.granted(context) && pending != null) {
+            applyFeatureToggle(pending.first, pending.second)
+        } else {
+            pending?.first?.let {
+                setFeatureNote(it, FeatureNote("needs Bluetooth permission — grant it to toggle ring features", true))
+            }
+        }
+    }
+
+    fun toggleFeature(feature: RingFeature, on: Boolean) {
+        // One session at a time — the ring serves a single BLE link.
+        if (pendingFeature != null) return
+        if (ring.busy || SyncEngine.isRunning()) {
+            setFeatureNote(feature.id, FeatureNote("sync in progress — try after", true))
+            return
+        }
+        val missing = BlePermissions.missing(context)
+        if (missing.isNotEmpty()) {
+            pendingToggle = feature.id to on
+            featurePermissionLauncher.launch(missing.toTypedArray())
+            return
+        }
+        applyFeatureToggle(feature.id, on)
     }
 
     // A completed sync should refresh what is on screen behind this sheet.
@@ -200,6 +274,25 @@ fun SyncScreen(ring: RingSync, onBack: () -> Unit, onSynced: () -> Unit) {
                 }
             }
 
+            Rule("ring features")
+            Text(
+                "Toggle the ring's background measurements. The ring is the gatekeeper — it " +
+                    "refuses what its firmware or account doesn't allow, and the row says so. " +
+                    "When it won't answer status reads, a row shows what you last set here.",
+                fontFamily = Obs.prose,
+                fontSize = 12.sp,
+                color = colors.muted,
+            )
+            RingFeatureTable.toggleable.forEach { feature ->
+                FeatureRow(
+                    feature = feature,
+                    display = featureStates.value[feature.id] ?: FeatureRowDisplay.UNKNOWN,
+                    note = featureNotes.value[feature.id],
+                    pending = pendingFeature == feature.id,
+                    onToggle = { on -> toggleFeature(feature, on) },
+                )
+            }
+
             Rule("database backup")
             ActionRow("Export database…") { createDatabase.launch("oura-export.db") }
             Text(
@@ -270,6 +363,46 @@ fun SyncScreen(ring: RingSync, onBack: () -> Unit, onSynced: () -> Unit) {
                 )
             }
         }
+    }
+}
+
+/** One ring-feature row: label, the off/on segment, and the honest result line. */
+private data class FeatureNote(val text: String, val bad: Boolean)
+
+@Composable
+private fun FeatureRow(
+    feature: RingFeature,
+    display: FeatureRowDisplay,
+    note: FeatureNote?,
+    pending: Boolean,
+    onToggle: (Boolean) -> Unit,
+) {
+    val colors = Obs.colors
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                feature.label,
+                modifier = Modifier.weight(1f),
+                fontFamily = Obs.ui,
+                fontSize = 13.sp,
+                color = colors.ink,
+            )
+            Segmented(
+                options = listOf("off", "on"),
+                selectedIndex = if (switchOn(display)) 1 else 0,
+                onSelect = { onToggle(it == 1) },
+            )
+        }
+        Text(
+            note?.text ?: displayNote(display),
+            fontFamily = Obs.ui,
+            fontSize = 11.sp,
+            color = when {
+                pending -> colors.muted
+                note?.bad == true -> colors.bad
+                else -> colors.ink2
+            },
+        )
     }
 }
 

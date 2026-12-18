@@ -181,6 +181,10 @@ object Prefs {
     // Display-only preference: the profile editor's height/weight unit system. The
     // stored profile stays metric either way; this only picks what the fields show.
     const val PROFILE_IMPERIAL = "profile.imperial-units"
+    // Ring feature modes last set from this phone (redesign 45), keyed "ring.feature-mode.0xNN".
+    // Display fallback only: the ring is the source of truth, and this is what the Sync
+    // screen shows when GetFeatureStatus never answers (Ring 4 on some firmwares).
+    const val FEATURE_MODE_PREFIX = "ring.feature-mode."
 
     fun of(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
