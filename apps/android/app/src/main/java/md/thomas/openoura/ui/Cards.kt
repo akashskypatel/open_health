@@ -1,6 +1,7 @@
 package md.thomas.openoura.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,10 +22,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import md.thomas.openoura.R
 import md.thomas.openoura.data.Cardio
 import md.thomas.openoura.data.Fitness
 import md.thomas.openoura.data.SleepHealth
@@ -246,7 +250,12 @@ fun SleepHealthCard(health: SleepHealth.Overview, modifier: Modifier = Modifier)
                 Modifier.size(34.dp).background(colors.quiet, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                MoonGlyph(color = colors.ink2, cutout = colors.quiet)
+                // Ticket 26: the user's sleep vector (nav_moon) replaces the drawn crescent.
+                Image(
+                    painterResource(R.drawable.nav_moon), "sleep health",
+                    Modifier.size(18.dp),
+                    colorFilter = ColorFilter.tint(colors.ink2),
+                )
             }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("Sleep Health", style = ObsText.body, color = colors.ink)
@@ -395,16 +404,7 @@ fun RecoveryNoteCard(note: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** Crescent moon glyph for the sleep-health teaser — drawn, no res files. */
-@Composable
-private fun MoonGlyph(color: Color, cutout: Color) {
-    Canvas(Modifier.size(18.dp)) {
-        val r = size.width * 0.42f
-        val c = Offset(size.width / 2, size.height / 2)
-        drawCircle(color, r, c)
-        drawCircle(cutout, r * 0.86f, Offset(c.x + r * 0.38f, c.y - r * 0.2f))
-    }
-}
+
 
 /** Symptom Radar — the on-device illness detection readout. */
 @Composable

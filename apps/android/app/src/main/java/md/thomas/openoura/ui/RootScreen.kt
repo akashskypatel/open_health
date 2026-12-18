@@ -272,7 +272,12 @@ private fun Header(
                 Modifier.size(44.dp).clickable(onClick = onOpenDrawer),
                 contentAlignment = Alignment.Center,
             ) {
-                HamburgerGlyph(Modifier.size(20.dp))
+                // Ticket 26: majesticons menu-line vector replaces the drawn hamburger.
+                Image(
+                    painterResource(R.drawable.ic_menu), "menu",
+                    Modifier.size(20.dp),
+                    colorFilter = ColorFilter.tint(colors.ink),
+                )
             }
             Spacer(Modifier.width(6.dp))
             Text(

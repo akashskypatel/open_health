@@ -2,6 +2,7 @@ package md.thomas.openoura.ui
 
 import android.content.Intent
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -31,10 +32,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -42,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import md.thomas.openoura.R
 import md.thomas.openoura.data.BreathDisturbance
 import md.thomas.openoura.data.IdealBedtime
 import md.thomas.openoura.data.NightRow
@@ -118,7 +122,12 @@ fun DayReportScreen(
             Box(
                 Modifier.align(Alignment.CenterStart).clickable(onClick = onBack).padding(8.dp),
             ) {
-                BackGlyph(color = colors.ink)
+                // Ticket 26: majesticons arrow-left-line vector replaces the drawn arrow.
+                Image(
+                    painterResource(R.drawable.ic_back), "back",
+                    Modifier.size(22.dp),
+                    colorFilter = ColorFilter.tint(colors.ink),
+                )
             }
             Text(
                 if (sleep) "Sleep" else "Activity",
@@ -138,7 +147,12 @@ fun DayReportScreen(
                     context.startActivity(Intent.createChooser(intent, "Share night summary"))
                 }.padding(8.dp),
             ) {
-                ShareGlyph(color = colors.ink)
+                // Ticket 26: fa7-solid share-nodes (3-node share) replaces the drawn glyph.
+                Image(
+                    painterResource(R.drawable.ic_share), "share",
+                    Modifier.size(20.dp),
+                    colorFilter = ColorFilter.tint(colors.ink),
+                )
             }
         }
         // Day tabs: Yesterday/Today beside the newest day, short dates otherwise; the
@@ -207,43 +221,7 @@ private fun DayTab(label: String, active: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** The capture's back arrow: a thin left-pointing arrow, drawn — no res files. */
-@Composable
-private fun BackGlyph(color: Color) {
-    Canvas(Modifier.size(22.dp)) {
-        val y = size.height / 2
-        drawLine(color, Offset(size.width * 0.92f, y), Offset(size.width * 0.08f, y), 1.6f)
-        drawLine(color, Offset(size.width * 0.34f, y - size.height * 0.22f), Offset(size.width * 0.08f, y), 1.6f)
-        drawLine(color, Offset(size.width * 0.34f, y + size.height * 0.22f), Offset(size.width * 0.08f, y), 1.6f)
-    }
-}
 
-/** The capture's share glyph: three nodes joined by two links, drawn — no res files. */
-@Composable
-private fun ShareGlyph(color: Color) {
-    Canvas(Modifier.size(20.dp)) {
-        val r = size.width * 0.10f
-        val topRight = Offset(size.width * 0.80f, size.height * 0.18f)
-        val midLeft = Offset(size.width * 0.20f, size.height * 0.50f)
-        val bottomRight = Offset(size.width * 0.80f, size.height * 0.82f)
-        drawLine(color, midLeft, topRight, 1.4f)
-        drawLine(color, midLeft, bottomRight, 1.4f)
-        drawCircle(color, r, topRight, style = Stroke(1.4f))
-        drawCircle(color, r, midLeft, style = Stroke(1.4f))
-        drawCircle(color, r, bottomRight, style = Stroke(1.4f))
-    }
-}
-
-/** The callout's ⓘ marker: ring, dot and stem, drawn — no res files. */
-@Composable
-private fun InfoGlyph(color: Color) {
-    Canvas(Modifier.size(16.dp)) {
-        val c = Offset(size.width / 2, size.height / 2)
-        drawCircle(color, radius = size.width * 0.45f, center = c, style = Stroke(1.2f))
-        drawCircle(color, radius = size.width * 0.07f, center = Offset(c.x, size.height * 0.30f))
-        drawLine(color, Offset(c.x, size.height * 0.45f), Offset(c.x, size.height * 0.72f), 1.4f)
-    }
-}
 
 @Composable
 fun SleepReport(s: Summary, night: NightRow, onOpenDebt: () -> Unit = {}, modifier: Modifier = Modifier) {
@@ -556,7 +534,13 @@ fun SleepReport(s: Summary, night: NightRow, onOpenDebt: () -> Unit = {}, modifi
                             Modifier.fillMaxWidth().obsCard(quiet = true),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            InfoGlyph(color = colors.ink2)
+                            // Ticket 26: majesticons info-circle-line vector replaces the
+                            // drawn ⓘ marker.
+                            Image(
+                                painterResource(R.drawable.ic_info), "info",
+                                Modifier.size(16.dp),
+                                colorFilter = ColorFilter.tint(colors.ink2),
+                            )
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 for (line in longForm) {
                                     Text(line, fontFamily = Obs.prose, fontSize = 13.sp, color = colors.ink2)
@@ -964,7 +948,13 @@ private fun DetailsRowView(row: DetailsRow, onInfo: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(row.label.uppercase(), style = ObsText.eyebrow, color = colors.muted)
             Spacer(Modifier.weight(1f))
-            Box(Modifier.clickable(onClick = onInfo).padding(4.dp)) { InfoGlyph(colors.muted) }
+            Box(Modifier.clickable(onClick = onInfo).padding(4.dp)) {
+                Image(
+                    painterResource(R.drawable.ic_info), "info",
+                    Modifier.size(16.dp),
+                    colorFilter = ColorFilter.tint(colors.muted),
+                )
+            }
             Text(
                 "›",
                 modifier = Modifier.padding(start = 2.dp),
