@@ -46,28 +46,25 @@ import kotlin.math.roundToInt
 // sync screen and the profile editor. Ports of `AllDaysView`, `VitalTrendView`,
 // `SleepDebtDetail`, `SyncView` and `ProfileSettingsView` from the iOS app.
 
-/** A full-screen destination with the standard back affordance. */
+/** A full-screen destination with the standard back affordance. Ticket 36: the title
+ * uses the shared pageTitle style (serif 22 Medium, Proper Case) and sits CENTERED on
+ * the line, with the back affordance pinned left. */
 @Composable
 fun Sheet(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
     val colors = Obs.colors
     Column(Modifier.fillMaxSize().background(colors.paper)) {
-        Row(
-            Modifier.fillMaxWidth().padding(20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
+        Box(Modifier.fillMaxWidth().padding(20.dp)) {
             Text(
                 "‹ back",
-                modifier = Modifier.clickable(onClick = onBack),
+                modifier = Modifier.align(Alignment.CenterStart).clickable(onClick = onBack),
                 fontFamily = Obs.ui,
                 fontSize = 13.sp,
                 color = colors.ink2,
             )
             Text(
                 title,
-                fontFamily = Obs.serif,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Medium,
+                modifier = Modifier.align(Alignment.Center),
+                style = ObsText.pageTitle,
                 color = colors.ink,
             )
         }
@@ -79,7 +76,7 @@ fun Sheet(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
 @Composable
 fun AllDaysScreen(s: Summary, onOpenDay: (String) -> Unit, onBack: () -> Unit) {
     val colors = Obs.colors
-    Sheet("All days", onBack) {
+    Sheet("All Days", onBack) {
         LazyColumn(
             // Ticket 29: clear the floating nav at max scroll (pill band + system inset).
             contentPadding = PaddingValues(
@@ -209,7 +206,7 @@ fun VitalTrendScreen(s: Summary, kind: VitalKind, onBack: () -> Unit) {
 fun SleepDebtScreen(debt: SleepDebtSummary, onBack: () -> Unit) {
     val colors = Obs.colors
     var cumulative by remember { mutableStateOf(true) }
-    Sheet("Sleep debt", onBack) {
+    Sheet("Sleep Debt", onBack) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 // Ticket 29: clear the floating nav at max scroll (pill band + system inset).

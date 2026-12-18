@@ -203,6 +203,15 @@ object ObsText {
         lineHeight = 34.sp,
     )
 
+    /** Page title (ticket 36): Source Serif 4 22sp Medium, Proper Case, centered.
+     * Every full-page destination renders its title with this style; see the
+     * title-consistency ticket for the rule. */
+    val pageTitle = TextStyle(
+        fontFamily = Obs.serif,
+        fontWeight = FontWeight.Medium,
+        fontSize = 22.sp,
+    )
+
     /** Inter ~15.5sp, line-height ~1.45. */
     val body = TextStyle(
         fontFamily = Obs.ui,
