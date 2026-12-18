@@ -226,13 +226,19 @@ fun AppNav(vm: SummaryViewModel, ring: RingSync, modifier: Modifier = Modifier) 
     }
 
     if (showPill) {
+        // Round-9 fix (physical device, 3-button OS navigation): the pill's old fixed
+        // 12dp bottom padding let the system nav bar draw over the pill and swallow
+        // taps meant for Back/Recents. The pill now rises ABOVE the system bar when
+        // one is shown, and keeps its design position (12dp) under gesture nav, where
+        // the inset is smaller than the margin anyway.
         NavPill(
             selected = tabFor(route),
             onSelect = { route = routeFor(it, s?.days?.firstOrNull()) },
             onFab = { route = Route.Sync },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(horizontal = 8.dp, vertical = 12.dp),
+                .padding(horizontal = 8.dp)
+                .padding(bottom = maxOf(12.dp, systemBottomInset())),
         )
     }
     }
