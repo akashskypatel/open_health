@@ -96,4 +96,37 @@ class GapDerivationTest {
         val win = NightWindow(0, 480, 480)
         assertTrue(overnightGaps(night, win).isEmpty())
     }
+
+    // ── mergeGapWindows (ticket 34 follow-up 2) ─────────────────────────────
+
+    @Test
+    fun `overlapping windows from two lanes coalesce into one gap`() {
+        // hr gap [2,6] min, hrv gap [4,8] min — hrv starts inside hr's window → one merged gap.
+        val night = NightRow(
+            fullStages = listOf(1, 2, 3), // no hypnogram gaps
+            seriesT = NightTimedSeries(
+                hr = listOf(listOf(0.0, 60.0), listOf(120.0, 61.0), listOf(360.0, 62.0)),
+                hrv = listOf(listOf(0.0, 500.0), listOf(120.0, 501.0), listOf(240.0, 502.0), listOf(480.0, 503.0)),
+            ),
+        )
+        val win = NightWindow(0, 480, 480) // 120s buckets
+        val gaps = overnightGaps(night, win)
+        assertEquals(1, gaps.size)
+        assertEquals(2.0, gaps[0].startMinute, 1e-6)
+        assertEquals(8.0, gaps[0].endMinute, 1e-6)
+    }
+
+    @Test
+    fun `adjacent windows coalesce`() {
+        val merged = mergeGapWindows(listOf(SignalGap(0.0, 2.0), SignalGap(2.0, 4.0)))
+        assertEquals(1, merged.size)
+        assertEquals(0.0, merged[0].startMinute, 1e-6)
+        assertEquals(4.0, merged[0].endMinute, 1e-6)
+    }
+
+    @Test
+    fun `separate windows stay separate`() {
+        val merged = mergeGapWindows(listOf(SignalGap(0.0, 2.0), SignalGap(5.0, 7.0)))
+        assertEquals(2, merged.size)
+    }
 }

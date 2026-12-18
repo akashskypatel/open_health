@@ -215,6 +215,30 @@ internal fun overnightGaps(night: NightRow, win: NightWindow): List<SignalGap> {
         out += timedLaneGaps(t.motion, bucketSeconds)
     }
     night.reportStages()?.let { out += hypnogramGaps(it, win.a.toDouble()) }
+    return mergeGapWindows(out)
+}
+
+/**
+ * Coalesce overlapping or adjacent gap windows (ticket 34 follow-up 2). The section copy
+ * sums count/total/longest over this list, so without coalescing a minute missing from
+ * several lanes counts several times — the reported "24h42m of a 10h night". Sort by start,
+ * then fold: a window starting at or before the running window's end widens it instead of
+ * starting a new one. Pure — unit-tested.
+ */
+internal fun mergeGapWindows(gaps: List<SignalGap>): List<SignalGap> {
+    if (gaps.size < 2) return gaps
+    val sorted = gaps.sortedBy { it.startMinute }
+    val out = ArrayList<SignalGap>()
+    var cur = sorted.first()
+    for (g in sorted.drop(1)) {
+        if (g.startMinute <= cur.endMinute) {
+            cur = SignalGap(cur.startMinute, max(cur.endMinute, g.endMinute))
+        } else {
+            out.add(cur)
+            cur = g
+        }
+    }
+    out.add(cur)
     return out
 }
 
