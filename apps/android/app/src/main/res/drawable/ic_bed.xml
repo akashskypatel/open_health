@@ -1,0 +1,7 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+<!-- andrsrxn bed, two-tone (ticket 22): soft fill layer under the 1.5 outline. -->
+<path android:fillColor="#33FFFFFF" android:fillType="evenOdd" android:pathData="M16.26 8.15c2.83 0 4.24 0 5.12.88s.88 2.3.88 5.12v1.59H11.5v-3.59c0-1.88 0-2.82.59-3.4c.58-.6 1.53-.6 3.41-.6z M4.38 11.03a2.24 2.24 0 1 0 4.48 0a2.24 2.24 0 0 0-4.48 0"/>
+<path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.5" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M22.26 15.74v-1.59c0-2.82 0-4.24-.88-5.12s-2.29-.88-5.12-.88h-.76c-1.88 0-2.83 0-3.41.6c-.59.58-.59 1.52-.59 3.4v3.59m-9.76 0h20.49M1.74 19.33V4.67m20.52 14.66v-6.81 M4.38 11.03a2.24 2.24 0 1 1 4.48 0a2.24 2.24 0 0 1-4.48 0"/>
+</vector>
