@@ -129,10 +129,13 @@ fun DayReportScreen(
                     colorFilter = ColorFilter.tint(colors.ink),
                 )
             }
+            // Ticket 32/36: the shared PageTitle style, inline until the orchestrator
+            // lands ObsText.pageTitle in Theme.kt — Obs.serif 22sp Medium ink, centered.
             Text(
                 if (sleep) "Sleep" else "Activity",
-                fontFamily = Obs.prose,
-                fontSize = 16.sp,
+                fontFamily = Obs.serif,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Medium,
                 color = colors.ink,
             )
             Box(
@@ -155,8 +158,9 @@ fun DayReportScreen(
                 )
             }
         }
-        // Day tabs: Yesterday/Today beside the newest day, short dates otherwise; the
-        // Sleep/Activity segment keeps its existing behavior at the row's right end.
+        // Day tabs: Yesterday/Today beside the newest day, short dates otherwise.
+        // Ticket 32: the Sleep/Activity segment is gone — the bottom nav switches those
+        // destinations (ticket 35 makes the route the single source of truth).
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -169,12 +173,6 @@ fun DayReportScreen(
             dayStep(days, currentDay, forward = true)?.let { d ->
                 DayTab(dayTabLabel(d, days), active = false) { currentDay = d }
             }
-            Spacer(Modifier.weight(1f))
-            Segmented(
-                options = listOf("Sleep", "Activity"),
-                selectedIndex = if (sleep) 0 else 1,
-                onSelect = { sleep = it == 0 },
-            )
         }
         LazyColumn(
             // Ticket 29: clear the floating nav at max scroll (pill band + system inset).
