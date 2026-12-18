@@ -177,7 +177,12 @@ fun DayReportScreen(
             )
         }
         LazyColumn(
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 40.dp),
+            // Ticket 29: clear the floating nav at max scroll (pill band + system inset).
+            contentPadding = PaddingValues(
+                start = 20.dp,
+                end = 20.dp,
+                bottom = NAV_PILL_CLEARANCE + systemBottomInset(),
+            ),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             if (sleep) {

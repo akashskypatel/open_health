@@ -81,7 +81,12 @@ fun AllDaysScreen(s: Summary, onOpenDay: (String) -> Unit, onBack: () -> Unit) {
     val colors = Obs.colors
     Sheet("All days", onBack) {
         LazyColumn(
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 40.dp),
+            // Ticket 29: clear the floating nav at max scroll (pill band + system inset).
+            contentPadding = PaddingValues(
+                start = 20.dp,
+                end = 20.dp,
+                bottom = NAV_PILL_CLEARANCE + systemBottomInset(),
+            ),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             items(s.days.size) { index ->
@@ -149,7 +154,12 @@ fun VitalTrendScreen(s: Summary, kind: VitalKind, onBack: () -> Unit) {
     Sheet(kind.title, onBack) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, bottom = 40.dp),
+                // Ticket 29: clear the floating nav at max scroll (pill band + system inset).
+                .padding(
+                    start = 20.dp,
+                    end = 20.dp,
+                    bottom = NAV_PILL_CLEARANCE + systemBottomInset(),
+                ),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             Text(kind.caption, fontFamily = Obs.prose, fontSize = 14.sp, color = colors.ink2)
@@ -202,7 +212,12 @@ fun SleepDebtScreen(debt: SleepDebtSummary, onBack: () -> Unit) {
     Sheet("Sleep debt", onBack) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, bottom = 40.dp),
+                // Ticket 29: clear the floating nav at max scroll (pill band + system inset).
+                .padding(
+                    start = 20.dp,
+                    end = 20.dp,
+                    bottom = NAV_PILL_CLEARANCE + systemBottomInset(),
+                ),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             Text(
@@ -347,7 +362,12 @@ fun ProfileScreen(
     Sheet("Profile", onBack) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, bottom = 40.dp),
+                // Ticket 29: utility screen — keep content clear of the system bar inset.
+                .padding(
+                    start = 20.dp,
+                    end = 20.dp,
+                    bottom = systemBottomInset(),
+                ),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             Text(

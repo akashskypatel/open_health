@@ -4,7 +4,10 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -21,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -33,6 +37,18 @@ import md.thomas.openoura.ble.SyncScheduler
 import md.thomas.openoura.data.VitalKind
 import md.thomas.openoura.health.HealthExport
 import md.thomas.openoura.store.ProfileStore
+
+/**
+ * The floating nav's clearance band (ticket 29): scroll content on pill screens pads past
+ * this plus the system bar inset, so the last card clears the nav at max scroll while the
+ * page background runs edge-to-edge behind it.
+ */
+internal val NAV_PILL_CLEARANCE = 96.dp
+
+/** The system bar's bottom inset in Dp (ticket 29): scroll content pads past this. */
+@Composable
+internal fun systemBottomInset(): Dp =
+    WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
 
 /**
  * Destinations. iOS presents these as sheets over a single root; here they are
@@ -105,8 +121,11 @@ fun AppNav(vm: SummaryViewModel, ring: RingSync, modifier: Modifier = Modifier) 
     // Applying it once here covers destinations that take no modifier of their own.
     // The nav pill (ticket 3) floats over the same edge, so primary destinations also
     // give their scroll content a bottom clearance band (utility screens take all of it).
+    // Ticket 29: the pill no longer pads the screens themselves — each screen's scroll
+    // content pads past NAV_PILL_CLEARANCE + the system bar inset, so page backgrounds run
+    // edge-to-edge while content still clears the floating nav.
     val showPill = pillVisible(route)
-    val base = Modifier.fillMaxSize().let { if (showPill) it.padding(bottom = 96.dp) else it }
+    val base = Modifier.fillMaxSize()
 
     // Default Material scrim: half-opaque black over the content, which the modal drawer
     // keeps untappable while open (a scrim tap closes it).
@@ -122,11 +141,16 @@ fun AppNav(vm: SummaryViewModel, ring: RingSync, modifier: Modifier = Modifier) 
             )
         },
     ) {
+    // Ticket 29: edge-to-edge — the paper fills the physical window (no flat band under the
+    // content), while the content keeps top/horizontal safeDrawing padding so the status bar
+    // and landscape notches stay clear. Screen backgrounds reach the physical bottom.
+    Box(modifier.fillMaxSize().background(colors.paper)) {
     Box(
-        modifier
+        Modifier
             .fillMaxSize()
-            .background(colors.paper)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .windowInsetsPadding(
+                WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+            )
     ) {
     when (val r = route) {
         Route.Home -> RootScreen(
@@ -210,6 +234,7 @@ fun AppNav(vm: SummaryViewModel, ring: RingSync, modifier: Modifier = Modifier) 
                 .align(Alignment.BottomCenter)
                 .padding(horizontal = 8.dp, vertical = 12.dp),
         )
+    }
     }
     }
     }

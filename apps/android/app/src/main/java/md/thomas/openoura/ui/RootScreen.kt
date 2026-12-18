@@ -61,7 +61,14 @@ fun RootScreen(
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(20.dp),
+            // Ticket 29: the last card scrolls clear of the floating nav — pill clearance
+            // plus the system bar inset — while the page gradient runs to the physical bottom.
+            contentPadding = PaddingValues(
+                start = 20.dp,
+                top = 20.dp,
+                end = 20.dp,
+                bottom = NAV_PILL_CLEARANCE + systemBottomInset(),
+            ),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             item {
