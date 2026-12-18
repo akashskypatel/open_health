@@ -14,12 +14,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -45,6 +46,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import md.thomas.openoura.R
 import md.thomas.openoura.data.BreathDisturbance
 import md.thomas.openoura.data.IdealBedtime
@@ -107,11 +111,17 @@ fun DayReportScreen(
 ) {
     val colors = Obs.colors
     val context = LocalContext.current
-    var sleep by remember(day) { mutableStateOf(startOnSleep) }
-    // Day navigation lives inside the screen: AppNav owns the route, and the tabs walk
-    // s.days locally — seeded from the route, re-seeded whenever the summary reloads.
-    var currentDay by remember(s) { mutableStateOf(day) }
+    // Ticket 35: the report's MODE follows the route — startOnSleep is the single source
+    // of truth (the old internal flag was keyed on the day alone, which broke same-day
+    // bottom-nav Sleep↔Activity switching).
+    // Ticket 33: day navigation is a horizontal pager over s.days (newest left-most,
+    // swipe left goes back in time), seeded from the route's day; the centered label
+    // above the pages reflects the current page.
     val days = s.days
+    val pagerState = rememberPagerState(
+        initialPage = days.indexOf(day).coerceAtLeast(0),
+    ) { days.size }
+    val currentDay = days.getOrNull(pagerState.currentPage) ?: day
 
     Column(modifier.fillMaxSize().background(colors.paper)) {
         // Top bar: back arrow, centered page title, share — the capture's minimal header.
@@ -129,10 +139,13 @@ fun DayReportScreen(
                     colorFilter = ColorFilter.tint(colors.ink),
                 )
             }
+            // Ticket 32/36: the shared PageTitle style, inline until the orchestrator
+            // lands ObsText.pageTitle in Theme.kt — Obs.serif 22sp Medium ink, centered.
             Text(
-                if (sleep) "Sleep" else "Activity",
-                fontFamily = Obs.prose,
-                fontSize = 16.sp,
+                if (startOnSleep) "Sleep" else "Activity",
+                fontFamily = Obs.serif,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Medium,
                 color = colors.ink,
             )
             Box(
@@ -155,74 +168,48 @@ fun DayReportScreen(
                 )
             }
         }
-        // Day tabs: Yesterday/Today beside the newest day, short dates otherwise; the
-        // Sleep/Activity segment keeps its existing behavior at the row's right end.
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(18.dp),
+        // Ticket 33: the day strip is gone — the current day's label sits centered under
+        // the title. Ticket 32: no Sleep/Activity segment anywhere; the bottom nav
+        // switches modes and the route flag drives which report each page shows.
+        Box(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
         ) {
-            dayStep(days, currentDay, forward = false)?.let { d ->
-                DayTab(dayTabLabel(d, days), active = false) { currentDay = d }
-            }
-            DayTab(dayTabLabel(currentDay, days), active = true) {}
-            dayStep(days, currentDay, forward = true)?.let { d ->
-                DayTab(dayTabLabel(d, days), active = false) { currentDay = d }
-            }
-            Spacer(Modifier.weight(1f))
-            Segmented(
-                options = listOf("Sleep", "Activity"),
-                selectedIndex = if (sleep) 0 else 1,
-                onSelect = { sleep = it == 0 },
+            Text(
+                dayHeaderLabel(currentDay, days),
+                modifier = Modifier.align(Alignment.Center),
+                fontFamily = Obs.prose,
+                fontSize = 15.sp,
+                color = colors.ink,
             )
         }
-        LazyColumn(
-            // Ticket 29: clear the floating nav at max scroll (pill band + system inset).
-            contentPadding = PaddingValues(
-                start = 20.dp,
-                end = 20.dp,
-                bottom = NAV_PILL_CLEARANCE + systemBottomInset(),
-            ),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            if (sleep) {
-                val night = s.nightForDay(currentDay)
-                if (night == null) {
-                    item { EmptyNote("No sleep recorded for this morning.") }
+        // Ticket 33: days page horizontally — newest left-most, swipe left goes back in
+        // time. Each page is that day's report; vertical scroll stays inside the page.
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+        ) { page ->
+            val d = days[page]
+            LazyColumn(
+                // Ticket 29: clear the floating nav at max scroll (pill band + system inset).
+                contentPadding = PaddingValues(
+                    start = 20.dp,
+                    end = 20.dp,
+                    bottom = NAV_PILL_CLEARANCE + systemBottomInset(),
+                ),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                if (startOnSleep) {
+                    val night = s.nightForDay(d)
+                    if (night == null) {
+                        item { EmptyNote("No sleep recorded for this morning.") }
+                    } else {
+                        item { SleepReport(s, night, onOpenDebt) }
+                    }
                 } else {
-                    item { SleepReport(s, night, onOpenDebt) }
+                    item { ActivityReport(s, d) }
                 }
-            } else {
-                item { ActivityReport(s, currentDay) }
             }
         }
-    }
-}
-
-/** One day-tab slot: label over a 2dp underline; the active tab carries the ink underline. */
-@Composable
-private fun DayTab(label: String, active: Boolean, onClick: () -> Unit) {
-    val colors = Obs.colors
-    // IntrinsicSize.Min pins the column to its label's width: the underline's
-    // fillMaxWidth() would otherwise resolve against the Row's remaining width and
-    // stretch the active tab past the screen edge (emulator defect, redesign 5b).
-    Column(
-        Modifier.width(IntrinsicSize.Min).clickable(onClick = onClick),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            label,
-            fontFamily = Obs.prose,
-            fontSize = 14.sp,
-            color = if (active) colors.ink else colors.muted,
-        )
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(2.dp)
-                .background(if (active) colors.ink else Color.Transparent),
-        )
     }
 }
 
@@ -310,7 +297,8 @@ fun SleepReport(s: Summary, night: NightRow, onOpenDebt: () -> Unit = {}, modifi
         // Ticket 8: the captures' standalone HR/HRV curves (dashed mean baseline,
         // min/max pins, 12h axis). Sample x positions spread evenly across the night
         // window, exactly like the polysomnograph lanes; gap windows break the line
-        // once a gap source exists (none recorded yet, hence the honest pill copy).
+        // once a gap source exists (none recorded yet — ticket 34 hides the gap
+        // affordance entirely until real gaps can exist, so these charts carry none).
         night.series?.let { ser ->
             val win = remember(night) { nightWindow(night) }
             fun seriesFor(values: List<Double>) = SignalSeries(
@@ -320,12 +308,10 @@ fun SleepReport(s: Summary, night: NightRow, onOpenDebt: () -> Unit = {}, modifi
             )
             if (ser.hr.size > 1) {
                 Rule("heart rate")
-                GapExplanationPill(emptyList())
                 SignalChart(seriesFor(ser.hr), height = 110.dp)
             }
             if (ser.hrv.size > 1) {
                 Rule("hrv")
-                GapExplanationPill(emptyList())
                 SignalChart(seriesFor(ser.hrv), height = 110.dp)
             }
         }
@@ -771,21 +757,32 @@ internal fun sleepInterpretation(night: NightRow, m: md.thomas.openoura.data.Sle
     return out
 }
 
-// ── ticket 5: day-tab math, share copy and band color — pure, unit-tested ─────
+// ── ticket 5/33: day labels, share copy and band color — pure, unit-tested ─────
 
-/** Calendar-adjacent day within `days` (newest first): forward = the newer day. */
-internal fun dayStep(days: List<String>, day: String, forward: Boolean): String? {
-    val i = days.indexOf(day)
-    if (i < 0) return null
-    return days.getOrNull(if (forward) i - 1 else i + 1)
-}
-
-/** Tab label: "Today"/"Yesterday" beside the newest day, else a short date. */
-internal fun dayTabLabel(day: String, days: List<String>): String {
+/**
+ * Ticket 33: the centered day-report header label — "Today"/"Yesterday" beside the newest
+ * day, else a Proper-Case "Mon, Dec 15" (weekday + short date). One consistent format.
+ * (The old dayStep/dayTabLabel tab math retired with the day strip — the pager walks days.)
+ */
+internal fun dayHeaderLabel(day: String, days: List<String>): String {
     val newest = days.firstOrNull() ?: return day
     if (day == newest) return "Today"
     if (day == days.getOrNull(1)) return "Yesterday"
-    return shortDate(day)
+    return weekdayShortDate(day)
+}
+
+/** "2026-12-15" → "Mon, Dec 15"; unparseable input passes through untouched. */
+internal fun weekdayShortDate(ymd: String): String {
+    val parts = ymd.split("-")
+    if (parts.size != 3) return ymd
+    val year = parts[0].toIntOrNull() ?: return ymd
+    val month = parts[1].toIntOrNull() ?: return ymd
+    val dom = parts[2].toIntOrNull() ?: return ymd
+    return try {
+        LocalDate.of(year, month, dom).format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US))
+    } catch (_: Exception) {
+        ymd
+    }
 }
 
 /** "2026-12-16" → "Dec 16"; unparseable input passes through untouched. */

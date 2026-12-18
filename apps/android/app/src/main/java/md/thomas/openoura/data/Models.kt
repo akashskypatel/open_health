@@ -336,10 +336,10 @@ enum class VitalKind {
 
     val title: String
         get() = when (this) {
-            HRV -> "nightly hrv"
-            HEART_RATE -> "heart rate"
-            TEMP -> "skin temp"
-            OXYGEN -> "blood o₂"
+            HRV -> "Nightly HRV"
+            HEART_RATE -> "Heart Rate"
+            TEMP -> "Skin Temp"
+            OXYGEN -> "Blood O₂"
         }
 
     val unit: String
