@@ -80,7 +80,7 @@ fun NavPill(
         // content shows faintly through it; NOT full-width chrome. The FAB keeps its own circle.
         Row(
             Modifier
-                .background(c.surface.copy(alpha = 0.75f), RoundedCornerShape(percent = 50))
+                .background(c.surface.copy(alpha = 0.92f), RoundedCornerShape(percent = 50))
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
