@@ -172,4 +172,69 @@ class GapDerivationTest {
         val totalMin = gaps.sumOf { it.endMinute - it.startMinute }
         assertTrue(totalMin <= 100.0 + 1e-6)
     }
+
+    // ── ticket 41: time-true lane drawing (point→x mapping + segment splitting) ──
+
+    @Test
+    fun `timedLanePoints maps unix minutes onto the night window fractions`() {
+        // Anchor at unix-minute 1000, a 600-min window: unix-min 1000 → 0.0, 1600 → 1.0.
+        val points = listOf(listOf(60000.0, 60.0), listOf(96000.0, 61.0))
+        val pts = timedLanePoints(points, 1000.0, 600.0)
+        assertEquals(2, pts.size)
+        assertEquals(0.0, pts[0].minute, 1e-6)
+        assertEquals(1.0, pts[1].minute, 1e-6)
+        assertEquals(60.0, pts[0].value, 1e-6)
+    }
+
+    @Test
+    fun `timedGapFractions maps gap windows onto the same plot axis`() {
+        // Anchor 1000, 600-min window; a gap at unix-min [1100, 1200] → fractions [1/6, 1/3].
+        val gaps = timedGapFractions(listOf(SignalGap(1100.0, 1200.0)), 1000.0, 600.0)
+        assertEquals(1, gaps.size)
+        assertEquals(100.0 / 600.0, gaps[0].startMinute, 1e-6)
+        assertEquals(200.0 / 600.0, gaps[0].endMinute, 1e-6)
+    }
+
+    @Test
+    fun `a clean timed lane is one continuous run`() {
+        // Anchor 0, 480-min window, 120s buckets; points one bucket apart → no gaps.
+        val points = listOf(
+            listOf(0.0, 60.0), listOf(120.0, 61.0), listOf(240.0, 62.0), listOf(360.0, 63.0),
+        )
+        val gaps = timedLaneGaps(points, 120.0)
+        assertTrue(gaps.isEmpty())
+        val runs = timedLaneRuns(points, gaps, 0.0, 480.0)
+        assertEquals(1, runs.size)
+        assertEquals(4, runs[0].size)
+    }
+
+    @Test
+    fun `a gappy timed lane breaks into one run per gap`() {
+        // Anchor 0, 480-min window, 120s buckets. Points at unix-s 0,120,240 then a jump to 1200.
+        val points = listOf(
+            listOf(0.0, 60.0), listOf(120.0, 61.0), listOf(240.0, 62.0),
+            listOf(1200.0, 63.0), listOf(1320.0, 64.0),
+        )
+        val gaps = timedLaneGaps(points, 120.0) // one gap: unix-min [4, 20]
+        assertEquals(1, gaps.size)
+        val runs = timedLaneRuns(points, gaps, 0.0, 480.0)
+        assertEquals(2, runs.size) // the gap splits the lane into two runs
+        // The break lands at the gap: run 1 ends before the window, run 2 starts at/after it.
+        assertTrue(runs[0].last().minute < gaps[0].startMinute / 480.0)
+        assertTrue(runs[1].first().minute >= gaps[0].endMinute / 480.0 - 1e-9)
+    }
+
+    @Test
+    fun `the lane's breaks match the gaps the icon reports`() {
+        // Single source of truth: two isolated gaps → the icon reports 2, the lane breaks into 3.
+        val points = listOf(
+            listOf(0.0, 60.0), listOf(120.0, 61.0),        // run A
+            listOf(600.0, 62.0), listOf(720.0, 63.0),      // gap 1: unix-min [2, 10]; run B
+            listOf(1500.0, 64.0), listOf(1620.0, 65.0),    // gap 2: unix-min [12, 25]; run C
+        )
+        val gaps = timedLaneGaps(points, 120.0)
+        assertEquals(2, gaps.size)
+        val runs = timedLaneRuns(points, gaps, 0.0, 480.0)
+        assertEquals(gaps.size + 1, runs.size) // one more run than gaps
+    }
 }
