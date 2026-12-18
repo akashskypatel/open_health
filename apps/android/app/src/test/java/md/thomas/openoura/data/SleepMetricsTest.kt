@@ -93,6 +93,33 @@ class SleepMetricsTest {
     fun `metrics returns null without any sleep`() {
         assertNull(Sleep.metrics(List(20) { 4 }, inBedSFor(20)))
         assertNull(Sleep.metrics(emptyList(), 0.0))
+        // no classified epochs at all is still null
+        assertNull(Sleep.metrics(List(20) { 0 }, inBedSFor(20)))
+    }
+
+    @Test
+    fun `stage-0 gaps are missing data — not wake, not latency, not fragmentation`() {
+        // Mirrors oura-summary `sleep_metrics`: 10 wake -> 40 light -> 4 unclassified
+        // -> 40 light -> 2 wake. The gap must not null the metrics, must not count as
+        // wake, and must not add the two undeterminable transitions around it.
+        val stages = run(4 to 10, 2 to 40, 0 to 4, 2 to 38, 4 to 2, 2 to 2)
+        val m = Sleep.metrics(stages, inBedSFor(stages.size))!!
+        assertEquals(5.0, m.solMin, 1e-9)      // 10 wake epochs × 0.5 min
+        assertEquals(40.0, m.asleepMin, 1e-9)  // 80 classified-sleep epochs × 0.5 min
+        assertEquals(1.0, m.wasoMin, 1e-9)     // the 2-epoch wake bout; the gap is not wake
+        // classified transitions inside the span: 2→4 and 4→2 around the wake bout only
+        // → frag = 2 transitions / (40 min asleep / 60) = 3.0 per asleep hour
+        assertEquals(3.0, m.fragIndex, 1e-9)
+    }
+
+    @Test
+    fun `unclassified time before the first sleep is not sleep latency`() {
+        // 30 unclassified epochs, then 40 light: the night yields metrics, but onset
+        // latency is measured from the first classified epoch — zero, not 15 minutes.
+        val stages = run(0 to 30, 2 to 40)
+        val m = Sleep.metrics(stages, inBedSFor(stages.size))!!
+        assertEquals(0.0, m.solMin, 1e-9)
+        assertEquals(20.0, m.asleepMin, 1e-9)
     }
 
     @Test

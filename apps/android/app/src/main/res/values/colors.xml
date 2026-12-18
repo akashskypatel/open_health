@@ -1,6 +1,10 @@
 <resources>
-    <!-- thomas.md "Quiet Ink" paper; the dark value lives in values-night. -->
-    <color name="paper">#fbfaf6</color>
-    <!-- The launcher icon does not follow the system theme, so it keeps paper always. -->
-    <color name="icon_background">#fbfaf6</color>
+    <!-- Oura dark: the app is dark-pinned (Theme.kt ignores the system light mode), so
+         the default window background is the dark page color — no white flash at launch
+         even when the system is in light mode. The dark value also lives in values-night. -->
+    <color name="paper">#19191c</color>
+    <!-- The launcher icon does not follow the system theme, so it keeps this always:
+         dark like the app (the ring glyph in ic_launcher_foreground is warm-white ink
+         for contrast against it). -->
+    <color name="icon_background">#19191c</color>
 </resources>

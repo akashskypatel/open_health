@@ -1,24 +1,53 @@
 package md.thomas.openoura.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import md.thomas.openoura.R
+import md.thomas.openoura.data.SleepTimes
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 // Hand-drawn charts, ported from apps/ios/OuraApp/Components.swift. Compose `Canvas`
@@ -176,32 +205,23 @@ fun Hypnogram(stages: List<Int>, height: Dp = 40.dp, modifier: Modifier = Modifi
 /**
  * Continuous movement ridge from the 96 × 15-min MET-above-rest buckets — the web
  * actogram's ridge, model-free (computed from raw MET). One day's profile.
+ *
+ * Drawn the way the capture shows it: a subtle strip of thin ink ticks on transparent,
+ * one per bucket, height proportional to movement — no filled area, no connecting line.
  */
 @Composable
 fun MovementRidge(profile: List<Double>, height: Dp = 44.dp, modifier: Modifier = Modifier) {
-    val chart = Obs.colors.chart
+    val colors = Obs.colors
     Canvas(modifier.fillMaxWidth().height(height)) {
         if (profile.size < 2) return@Canvas
         val peak = max(profile.max(), 0.5)
         val n = profile.size
-        fun pt(i: Int) = Offset(
-            size.width * i / (n - 1).toFloat(),
-            size.height * (1f - min(1.0, profile[i] / peak).toFloat()),
-        )
-
-        val area = Path().apply {
-            moveTo(0f, size.height)
-            for (i in 0 until n) lineTo(pt(i).x, pt(i).y)
-            lineTo(size.width, size.height)
-            close()
+        val mid = size.height / 2
+        for (i in 0 until n) {
+            val x = size.width * i / (n - 1).toFloat()
+            val half = max(1.5f, size.height * 0.42f * (profile[i] / peak).toFloat())
+            drawLine(colors.ink.copy(alpha = 0.8f), Offset(x, mid - half), Offset(x, mid + half), strokeWidth = 1f)
         }
-        drawPath(area, chart.copy(alpha = 0.14f))
-
-        val line = Path().apply {
-            moveTo(pt(0).x, pt(0).y)
-            for (i in 1 until n) lineTo(pt(i).x, pt(i).y)
-        }
-        drawPath(line, chart.copy(alpha = 0.85f), style = Stroke(1.2f, join = StrokeJoin.Round))
     }
 }
 
@@ -275,5 +295,351 @@ internal fun DrawScope.drawHGrid(color: Color, fractions: List<Float> = listOf(0
     for (f in fractions) {
         val y = size.height * f
         drawLine(color.copy(alpha = 0.4f), Offset(0f, y), Offset(size.width, y), strokeWidth = 0.5f)
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Oura chart grammar (redesign ticket 8): captures 1000029898 / 1000029900 and
+// spec §1 "stage blues" + §3 "Line charts". Pure helpers first (unit-tested in
+// ChartHelpersTest), then the composables that draw them. Everything here is
+// self-contained: the sleep report wires these in without owning any of it.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** One plotted sample. `minute` is minutes-from-midnight (wraps are the caller's problem). */
+data class SignalPoint(val minute: Double, val value: Double)
+
+/** A window with no data: [startMinute, endMinute). Samples inside never plot. */
+data class SignalGap(val startMinute: Double, val endMinute: Double)
+
+/** A signal for [SignalChart]: samples plus the windows that have none. */
+data class SignalSeries(val points: List<SignalPoint>, val gaps: List<SignalGap> = emptyList())
+
+/** Mean/min/max of the samples that actually exist. */
+data class SignalStats(val mean: Double, val min: Double, val max: Double)
+
+/** One time-axis label; `edge` labels carry minutes ("10:10 PM"), ticks don't ("12 AM"). */
+data class AxisLabel(val minute: Int, val edge: Boolean)
+
+/** One row of [StageSummaryBars]: stage code (1 deep … 4 awake), label, duration, percent. */
+data class StageSummaryRow(val stage: Int, val label: String, val minutes: Double?, val percent: Double?)
+
+/**
+ * The plotted runs of a series, in order. A sample inside a gap window is dropped, and a
+ * gap window sitting BETWEEN two plotted samples breaks the run there too — a gap usually
+ * holds no samples at all, so dropping-only would let the polyline interpolate straight
+ * across the missing window.
+ */
+fun splitRunsByGaps(points: List<SignalPoint>, gaps: List<SignalGap>): List<List<SignalPoint>> {
+    val real = gaps.filter { it.endMinute > it.startMinute }
+    val runs = ArrayList<List<SignalPoint>>()
+    var run = ArrayList<SignalPoint>()
+    var last: Double? = null
+    for (p in points) {
+        if (real.any { p.minute >= it.startMinute && p.minute < it.endMinute }) {
+            if (run.isNotEmpty()) {
+                runs.add(run)
+                run = ArrayList()
+            }
+            last = null
+            continue
+        }
+        val lm = last
+        if (lm != null && real.any { it.startMinute > lm && it.endMinute <= p.minute }) {
+            if (run.isNotEmpty()) {
+                runs.add(run)
+                run = ArrayList()
+            }
+        }
+        run.add(p)
+        last = p.minute
+    }
+    if (run.isNotEmpty()) runs.add(run)
+    return runs
+}
+
+/** Stats over the plotted samples only — gap windows contribute nothing. */
+fun signalStats(series: SignalSeries): SignalStats? {
+    val v = splitRunsByGaps(series.points, series.gaps).flatten().map { it.value }.filter { it.isFinite() }
+    if (v.isEmpty()) return null
+    return SignalStats(v.sum() / v.size, v.min(), v.max())
+}
+
+/** Horizontal plot domain: the span the points AND the gaps cover, so gaps sit in-view. */
+fun signalXDomain(series: SignalSeries): Pair<Double, Double> {
+    val xs = series.points.map { it.minute } + series.gaps.flatMap { listOf(it.startMinute, it.endMinute) }
+    val finite = xs.filter { it.isFinite() }
+    if (finite.isEmpty()) return 0.0 to 1.0
+    val lo = finite.min()
+    val hi = max(finite.max(), lo + 1.0)
+    return lo to hi
+}
+
+/** Where the mean label sits vertically (0 = top), matching the canvas' padded mapping. */
+fun meanLabelYFrac(stats: SignalStats, pad: Float = 0.12f): Float {
+    val span = stats.max - stats.min
+    if (span <= 1e-9) return 0.5f
+    return (pad + (1f - ((stats.mean - stats.min) / span).toFloat()) * (1f - 2f * pad)).coerceIn(0f, 1f)
+}
+
+/** "10:10 PM" — 12-hour clock, always with minutes, wraps past midnight. */
+fun formatClock12(minuteOfDay: Int): String {
+    val m = ((minuteOfDay % 1440) + 1440) % 1440
+    val h24 = m / 60
+    val h12 = ((h24 + 11) % 12) + 1
+    return "%d:%02d %s".format(h12, m % 60, if (h24 < 12) "AM" else "PM")
+}
+
+/** "12 AM" — hour ticks drop the minutes, like the capture's axis. */
+fun formatHourTick12(minuteOfDay: Int): String {
+    val m = ((minuteOfDay % 1440) + 1440) % 1440
+    val h24 = m / 60
+    val h12 = ((h24 + 11) % 12) + 1
+    return "%d %s".format(h12, if (h24 < 12) "AM" else "PM")
+}
+
+/** Axis labels: both window edges (with minutes) plus every hour tick strictly between. */
+fun axisLabels(startMinute: Int, endMinute: Int): List<AxisLabel> {
+    val a = min(startMinute, endMinute)
+    val b = max(startMinute, endMinute)
+    if (b <= a) return listOf(AxisLabel(a, true))
+    val out = ArrayList<AxisLabel>()
+    out.add(AxisLabel(a, true))
+    var t = ((a + 59) / 60) * 60
+    while (t < b) {
+        if (t != a) out.add(AxisLabel(t, false))
+        t += 60
+    }
+    out.add(AxisLabel(b, true))
+    return out
+}
+
+/** "26%" — whole percent; null when there is nothing to show. */
+fun formatPercent(pct: Double?): String? {
+    if (pct == null || !pct.isFinite() || pct <= 0.0) return null
+    return "${pct.roundToInt()}%"
+}
+
+/** "2 h 37 min" — the capture's duration style; null when there is nothing to show. */
+fun formatDurationHm(minutes: Double?): String? {
+    if (minutes == null || !minutes.isFinite() || minutes < 0) return null
+    val total = minutes.roundToInt()
+    val h = total / 60
+    val m = total % 60
+    return when {
+        h > 0 && m > 0 -> "$h h $m min"
+        h > 0 -> "$h h"
+        else -> "$m min"
+    }
+}
+
+/** Whole numbers stay whole on the axis pins; anything else gets one decimal. */
+fun formatPin(v: Double): String =
+    if (v == v.toLong().toDouble()) v.toLong().toString() else "%.1f".format(v)
+
+/** The "Why the gaps?" sentence. Pure so the report can unit-test the copy. */
+fun gapExplanationText(gaps: List<SignalGap>): String {
+    val real = gaps.filter { it.endMinute > it.startMinute }
+    if (real.isEmpty()) return "No gaps — the ring recorded samples across this whole window."
+    val total = real.sumOf { it.endMinute - it.startMinute }
+    val longest = real.maxOf { it.endMinute - it.startMinute }
+    val n = real.size
+    return "$n gap${if (n == 1) "" else "s"} cover ${formatDurationHm(total)} of this night " +
+        "(longest ${formatDurationHm(longest)}): the ring was charging, off the finger, or out " +
+        "of range, so those stretches have no samples. Charts break the line there instead of " +
+        "inventing values."
+}
+
+/**
+ * Stage summary rows in the capture's order (Awake, REM, Light, Deep sleep), from the
+ * staging totals the core already computes. Percentages pass through as given — the core
+ * bases them on classified sleep, which is why Awake's can read high or be omitted.
+ */
+fun stageSummaryRows(
+    times: SleepTimes?,
+    deepPct: Double?,
+    lightPct: Double?,
+    remPct: Double?,
+    wakePct: Double?,
+): List<StageSummaryRow> {
+    if (times == null) return emptyList()
+    return listOf(
+        StageSummaryRow(4, "Awake", times.awake / 60.0, wakePct),
+        StageSummaryRow(3, "REM", times.rem / 60.0, remPct),
+        StageSummaryRow(2, "Light", times.light / 60.0, lightPct),
+        StageSummaryRow(1, "Deep", times.deep / 60.0, deepPct),
+    )
+}
+
+/**
+ * The capture's line chart: thin ink polyline over a dashed mean baseline, mean pinned at
+ * the left axis end on the baseline (the dashes start past the pin so they never strike
+ * through the digits), max/min pinned at the right axis ends in label gray, and a 12-hour
+ * time axis under. Gap windows break the line — nothing is interpolated across missing
+ * data.
+ */
+@Composable
+fun SignalChart(
+    series: SignalSeries,
+    modifier: Modifier = Modifier,
+    height: Dp = 120.dp,
+) {
+    val colors = Obs.colors
+    val runs = remember(series) { splitRunsByGaps(series.points, series.gaps) }
+    val stats = remember(series) { signalStats(series) }
+    val domain = remember(series) { signalXDomain(series) }
+    Column(modifier.fillMaxWidth()) {
+        BoxWithConstraints(Modifier.fillMaxWidth().height(height)) {
+            val plotH = constraints.maxHeight.toFloat()
+            Canvas(Modifier.fillMaxSize()) {
+                if (runs.isEmpty() && stats == null) return@Canvas
+                val pad = 0.12f
+                val inset = 2f
+                val (xLo, xHi) = domain
+                val vLo = stats?.min ?: 0.0
+                val vHi = max(stats?.max ?: 1.0, vLo + 1e-9)
+                fun X(p: SignalPoint) =
+                    inset + (((p.minute - xLo) / (xHi - xLo)) * (size.width - 2 * inset)).toFloat()
+                fun Y(v: Double) =
+                    pad * size.height + (1f - ((v - vLo) / (vHi - vLo)).toFloat()) * ((1f - 2 * pad) * size.height)
+                stats?.let { st ->
+                    val y = Y(st.mean)
+                    // Start the dashes past the mean pin: it sits TopStart with 4dp of
+                    // padding, and a 4-5 char 9.sp label reaches ~27dp at font scale 1
+                    // (~35dp at the common 130% accessibility scale) — 36dp clears it so
+                    // the baseline never strikes through the digits.
+                    val dashStart = 36.dp.toPx()
+                    drawLine(
+                        colors.muted.copy(alpha = 0.7f),
+                        Offset(dashStart, y),
+                        Offset(size.width - inset, y),
+                        strokeWidth = 0.8f,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f, 4f)),
+                    )
+                }
+                for (run in runs) {
+                    val path = Path()
+                    run.forEachIndexed { k, p ->
+                        if (k == 0) path.moveTo(X(p), Y(p.value)) else path.lineTo(X(p), Y(p.value))
+                    }
+                    drawPath(path, colors.ink, style = Stroke(1.2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                }
+            }
+            if (stats != null) {
+                val pinStyle = Modifier.padding(horizontal = 4.dp)
+                Text(
+                    formatPin(stats.max),
+                    modifier = Modifier.align(Alignment.TopEnd).then(pinStyle),
+                    fontFamily = Obs.prose, fontSize = 9.sp, color = colors.muted,
+                )
+                Text(
+                    formatPin(stats.min),
+                    modifier = Modifier.align(Alignment.BottomEnd).then(pinStyle),
+                    fontFamily = Obs.prose, fontSize = 9.sp, color = colors.muted,
+                )
+                Text(
+                    formatPin(stats.mean),
+                    modifier = Modifier.align(Alignment.TopStart).padding(horizontal = 4.dp)
+                        .offset {
+                            IntOffset(0, (meanLabelYFrac(stats) * plotH).roundToInt().coerceIn(0, plotH.roundToInt()))
+                        },
+                    fontFamily = Obs.prose, fontSize = 9.sp, color = colors.muted,
+                )
+            }
+        }
+        TimeAxis(axisLabels(domain.first.roundToInt(), domain.second.roundToInt()), Modifier.fillMaxWidth())
+    }
+}
+
+/**
+ * The capture's stage rows: colored mini-bar (width proportional to the largest stage's
+ * share), ink label, duration, percent. Fed by plain values — [stageSummaryRows] maps the
+ * core's staging totals into this shape.
+ */
+@Composable
+fun StageSummaryBars(rows: List<StageSummaryRow>, modifier: Modifier = Modifier) {
+    val colors = Obs.colors
+    if (rows.isEmpty()) return
+    val maxShare = rows.maxOf { max(it.percent ?: 0.0, 0.0) }.let { if (it > 0) it else 1.0 }
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        for (row in rows) {
+            val frac = ((row.percent ?: 0.0) / maxShare).toFloat().coerceIn(0f, 1f)
+            val barWidth = 120.dp * frac
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Spacer(
+                    Modifier
+                        .width(if (barWidth > 3.dp) barWidth else 3.dp)
+                        .height(6.dp)
+                        .background(colors.stage(row.stage), RoundedCornerShape(3.dp)),
+                )
+                Text(row.label, fontFamily = Obs.prose, fontSize = 13.sp, color = colors.ink)
+                formatDurationHm(row.minutes)?.let {
+                    Text(it, fontFamily = Obs.prose, fontSize = 12.sp, color = colors.ink2)
+                }
+                formatPercent(row.percent)?.let {
+                    Text(it, fontFamily = Obs.prose, fontSize = 11.sp, color = colors.muted)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The capture's "Why the gaps?" treatment (ticket 34): renders NOTHING when the series
+ * has no real gaps; where gaps exist a small circled-exclamation icon in the attention
+ * gold sits right-aligned where the pill used to be, and tapping it toggles the inline
+ * explanation panel whose copy comes from the pure [gapExplanationText] helper, so the
+ * report never owns the sentence.
+ */
+@Composable
+fun GapExplanationPill(gaps: List<SignalGap>, modifier: Modifier = Modifier) {
+    val colors = Obs.colors
+    if (gaps.filter { it.endMinute > it.startMinute }.isEmpty()) return
+    var open by remember { mutableStateOf(false) }
+    Column(modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth()) {
+            Spacer(Modifier.weight(1f))
+            // Ticket 34: icon-only affordance — circled exclamation, coach gold, tap
+            // opens the same explanation. 6dp padding keeps the hit target thumb-sized.
+            Box(Modifier.clickable { open = !open }.padding(6.dp)) {
+                Image(
+                    painterResource(R.drawable.ic_alert), "gaps in data",
+                    Modifier.size(20.dp),
+                    colorFilter = ColorFilter.tint(colors.coach),
+                )
+            }
+        }
+        if (open) {
+            Text(
+                gapExplanationText(gaps),
+                modifier = Modifier
+                    .padding(top = 8.dp)
+                    .fillMaxWidth()
+                    .background(colors.quiet, RoundedCornerShape(16.dp))
+                    .padding(12.dp),
+                fontFamily = Obs.prose, fontSize = 12.sp, color = colors.ink2,
+            )
+        }
+    }
+}
+
+/**
+ * 12-hour time axis under a chart: window edges with minutes ("10:10 PM"), hour ticks
+ * without ("12 AM"), label gray. Cells are weighted by the gap between labels so the
+ * text lands on its tick without measuring anything.
+ */
+@Composable
+internal fun TimeAxis(labels: List<AxisLabel>, modifier: Modifier = Modifier) {
+    val colors = Obs.colors
+    if (labels.isEmpty()) return
+    Row(modifier.height(16.dp)) {
+        labels.forEachIndexed { i, l ->
+            if (i > 0) Spacer(Modifier.weight((l.minute - labels[i - 1].minute).toFloat() / 2f))
+            Text(
+                if (l.edge) formatClock12(l.minute) else formatHourTick12(l.minute),
+                fontFamily = Obs.prose, fontSize = 9.sp, color = colors.muted,
+                fontWeight = FontWeight.Normal,
+            )
+            if (i < labels.size - 1) Spacer(Modifier.weight((labels[i + 1].minute - l.minute).toFloat() / 2f))
+        }
     }
 }

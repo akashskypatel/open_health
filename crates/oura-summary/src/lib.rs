@@ -12,6 +12,11 @@
 //! *render* it: web `dashboard/web/app.js`, iOS `apps/ios/OuraApp/OuraApp.swift`. See
 //! `docs/clients.md`.
 
+// The per-night `json!` object below is one deeply-nested macro expansion; the extra
+// keys of redesign ticket 21 pushed it past the default recursion limit.
+#![recursion_limit = "256"]
+
+pub mod breath;
 pub mod hourly_hr;
 pub mod research_export;
 pub mod ring_time;
@@ -501,6 +506,43 @@ fn mean(v: &[f64]) -> Option<f64> {
     (!v.is_empty()).then(|| v.iter().sum::<f64>() / v.len() as f64)
 }
 
+/// Minimum share of a main sleep's 30-s stage cells that must be classified
+/// (deep/light/rem/wake, i.e. 1..=4) to admit a Sleep Score for a night with
+/// staging holes — the ring simply stops staging stretches of some nights.
+/// Set just below what a ~2-3 h hole on a ~10 h night leaves (~73% coverage) so
+/// those nights score as the official app scores them, while half-empty staging
+/// still does not (redesign ticket 21).
+const PARTIAL_MIN_COVERAGE_PCT: f64 = 65.0;
+/// Minimum scored-asleep time for a partial-coverage score admission (2 h) —
+/// below that a holed window is scoring a nap, not a night (redesign ticket 21).
+const PARTIAL_MIN_ASLEEP_S: i32 = 2 * 3600;
+
+/// Whether this night gets a Sleep Score. Zero-hole nights always score; else the
+/// ring's own hypnogram must exist with either the pre-existing ≥90% coverage
+/// rule or ticket 21's partial-main-night admission (≥65% coverage AND ≥2 h
+/// scored asleep AND a main sleep). Sleep-DEBT accounting deliberately stays on
+/// the strict `complete_staging` gate — that lives with the caller, not here.
+fn night_is_scorable(
+    complete_staging: bool,
+    has_bundled_hypnogram: bool,
+    scored_asleep_s: i32,
+    coverage_pct: Option<f64>,
+    is_main_sleep: bool,
+) -> bool {
+    if complete_staging {
+        return true;
+    }
+    if !has_bundled_hypnogram {
+        return false;
+    }
+    let high_coverage_any_length =
+        scored_asleep_s > 0 && coverage_pct.is_some_and(|p| p >= 90.0);
+    let partial_main_night = is_main_sleep
+        && scored_asleep_s >= PARTIAL_MIN_ASLEEP_S
+        && coverage_pct.is_some_and(|p| p >= PARTIAL_MIN_COVERAGE_PCT);
+    high_coverage_any_length || partial_main_night
+}
+
 /// Nightly skin temperature (°C) via ecore's `nightly_temperature` (7-sample median
 /// → 30-sample windows → minimum of the window maxima). Falls back to the plain mean
 /// when there aren't enough valid windows, so sparse nights still report a value.
@@ -561,6 +603,9 @@ struct Night {
     /// (`sleep_period_information_2.breath`) — only windows it scored as sleep, since
     /// an awake breath rate is not the biomarker. One of the four Symptom Radar inputs.
     breath: Vec<f64>,
+    /// Timestamped twin of `breath` (window ds, bpm) for the time-true `series_t`
+    /// lane and the exploratory disturbance timeline.
+    breath_t: Vec<(i64, f64)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1758,9 +1803,15 @@ fn count_periods(seq: &[i64], code: i64, merge_gap: usize, min_len: usize) -> u3
 /// in-bed window so we never hardcode the model's 30 s cadence. Returns clinical
 /// readouts (onset latency, REM latency, WASO, awakenings, cycles, fragmentation) plus
 /// the deep/REM front-vs-back-half split, and the asleep seconds used for sleep debt.
+///
+/// Stage-0 epochs are missing data, not disqualifiers: they occupy real time (so they
+/// stay in the epoch-length denominator and under-count asleep time honestly) but they
+/// are skipped everywhere a stage is classified, and excluded from the fragmentation
+/// adjacency count, where a change across a gap cannot be determined. A night is only
+/// unscoreable when it contains no classified sleep at all.
 fn sleep_metrics(stages: &[i64], in_bed_s: f64) -> (Value, i32) {
     let n = stages.len();
-    if n == 0 || stages.iter().any(|c| !(1..=4).contains(c)) {
+    if n == 0 {
         return (Value::Null, 0);
     }
     let epoch_min = in_bed_s / 60.0 / n as f64;
@@ -1773,6 +1824,12 @@ fn sleep_metrics(stages: &[i64], in_bed_s: f64) -> (Value, i32) {
     let sleep_span = &stages[onset..=final_sleep];
     let asleep_epochs = stages.iter().filter(|&&c| is_sleep(c)).count();
     let asleep_min = asleep_epochs as f64 * epoch_min;
+
+    // Sleep onset latency is measured from the first CLASSIFIED epoch, not from the
+    // start of the in-bed window: unclassified time before the first sleep is missing
+    // data, and missing data is not latency (same principle as gaps-not-wake below).
+    let first_classified = stages.iter().position(|&c| c != 0).unwrap_or(onset);
+    let sol_epochs = onset.saturating_sub(first_classified);
 
     // WASO + awakenings: wake epochs strictly inside the sleep period. An awakening is
     // a wake bout of at least ~1 min (min_wake epochs) so brief scoring flicker doesn't
@@ -1793,8 +1850,10 @@ fn sleep_metrics(stages: &[i64], in_bed_s: f64) -> (Value, i32) {
     let min_rem = (3.0 / epoch_min).ceil() as usize;
     let cycles = count_periods(sleep_span, 3, merge_gap.max(1), min_rem.max(1));
 
-    // fragmentation: stage changes per hour of sleep.
-    let transitions = sleep_span.windows(2).filter(|w| w[0] != w[1]).count();
+    // fragmentation: stage changes per hour of sleep, counted between classified
+    // epochs only — a change across a stage-0 gap cannot be determined.
+    let classified: Vec<i64> = sleep_span.iter().copied().filter(|c| *c != 0).collect();
+    let transitions = classified.windows(2).filter(|w| w[0] != w[1]).count();
     let frag_index = if asleep_min > 0.0 {
         transitions as f64 / (asleep_min / 60.0)
     } else {
@@ -1816,7 +1875,7 @@ fn sleep_metrics(stages: &[i64], in_bed_s: f64) -> (Value, i32) {
     let round1 = |x: f64| (x * 10.0).round() / 10.0;
     let metrics = json!({
         "asleep_min": round1(asleep_min),
-        "sol_min": round1(onset as f64 * epoch_min),
+        "sol_min": round1(sol_epochs as f64 * epoch_min),
         "rem_latency_min": rem_latency.map(round1),
         "waso_min": round1(waso_epochs as f64 * epoch_min),
         "awakenings": awakenings,
@@ -2362,6 +2421,7 @@ pub fn build_summary(
                     if let Some(breath) = v["breath"].as_f64() {
                         if (4.0..=40.0).contains(&breath) {
                             nights[idx].breath.push(breath);
+                            nights[idx].breath_t.push((*ds, breath));
                         }
                     }
                 }
@@ -2642,8 +2702,13 @@ pub fn build_summary(
         } else {
             asleep_s
         };
-        let score_available = complete_staging
-            || (bundled.is_some() && scored_asleep_s > 0 && coverage_pct.is_some_and(|p| p >= 90.0));
+        let score_available = night_is_scorable(
+            complete_staging,
+            bundled.is_some(),
+            scored_asleep_s,
+            coverage_pct,
+            is_main_sleep,
+        );
         let mut night_json = json!({
             "date": date_label(start_unix, tz),
             "ymd": ymd_label(start_unix, tz),
@@ -2679,6 +2744,9 @@ pub fn build_summary(
             "staging_source": staging_source,
             "staging_coverage_pct": coverage_pct,
             "staging_complete": complete_staging,
+            // True when the score exists only because partial-coverage admission
+            // let a holed night through (ticket 21); clients may disclose it later.
+            "score_partial": !complete_staging && score_available,
             "restless_s": restless,
             "captured_unix": nt.captured_unix,
             // full-resolution hypnogram + aligned raw signals for the detail page's
@@ -2702,6 +2770,7 @@ pub fn build_summary(
                 "temp": timed(&nt.temp_t, 2),
                 "spo2": timed(&nt.spo2_t, 0),
                 "motion": timed(&nt.motion_t, 0),
+                "breath": timed(&nt.breath_t, 1),
             },
             "metrics": metrics,
             // mean HR/HRV per sleep stage (deep/light/rem) — deep-sleep HRV is the
@@ -2724,6 +2793,9 @@ pub fn build_summary(
                 age: demo.age,
             }) } else { Value::Null },
             "breath_rate": night_breath.map(|b| (b * 10.0).round() / 10.0),
+            // Exploratory: the ring's own per-window breathing estimate, bucketed by
+            // disturbed-window fraction. See `breath` — coarse signal, not medical.
+            "breath_disturbance": breath::classify(&nt.breath),
         });
         night_json["stages_5min"] = json!(stages_5min);
         night_json["stages_t0_unix"] = json!(stages_t0_unix);
@@ -3177,6 +3249,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn partial_coverage_main_nights_are_scored() {
+        // Redesign ticket 21: a 10h33m night with ~2h52m unclassified (≈73%
+        // coverage) and 5h50m scored asleep — the official app scores it; the old
+        // zero-hole-or-90 rule left the home chip on an em-dash.
+        assert!(night_is_scorable(false, true, 5 * 3600 + 50 * 60, Some(72.8), true));
+        // Half-empty staging still does not score.
+        assert!(!night_is_scorable(false, true, 5 * 3600, Some(50.0), true));
+        // A holed nap (short sleep, or not a main sleep) is not admitted either.
+        assert!(!night_is_scorable(false, true, PARTIAL_MIN_ASLEEP_S - 60, Some(72.8), true));
+        assert!(!night_is_scorable(false, true, 6 * 3600, Some(72.8), false));
+        // The pre-existing rules are untouched: zero holes always score, and a
+        // >=90% night of any length still scores.
+        assert!(night_is_scorable(true, false, 0, None, false));
+        assert!(night_is_scorable(false, true, 30 * 60, Some(95.0), false));
+        // No ring hypnogram at all -> nothing short of complete staging scores.
+        assert!(!night_is_scorable(false, false, 8 * 3600, Some(99.0), true));
+    }
+
+    #[test]
     fn battery_headline_prefers_the_newest_dated_reading() {
         // A newer dated reading wins; an older dated one does not.
         assert!(prefer_battery_reading(Some(200.0), Some(100.0)));
@@ -3378,7 +3469,14 @@ mod tests {
         assert!(smoothed[..480].iter().all(|&c| c == 0));
         let compact = downsample_codes(&smoothed, 120);
         assert!(compact[..60].iter().all(|&c| c == 0));
-        assert_eq!(sleep_metrics(&smoothed, 8.0 * 3600.0), (Value::Null, 0));
+        // A half-missing night still yields metrics: the gap is neither wake nor sleep
+        // latency — onset is measured from the first classified epoch (sol_min = 0),
+        // and only classified sleep counts toward asleep time (4 h of light sleep).
+        let (metrics, asleep) = sleep_metrics(&smoothed, 8.0 * 3600.0);
+        assert_ne!(metrics, Value::Null);
+        assert_eq!(metrics["sol_min"], 0.0);
+        assert_eq!(metrics["waso_min"], 0.0);
+        assert_eq!(asleep, 4 * 3600);
     }
 
     #[test]
@@ -3435,6 +3533,38 @@ mod tests {
         assert_eq!(metrics["sol_min"], 60.0);
         assert_eq!(asleep, 7 * 3600);
         assert_eq!(hyp[0].1["efficiency_pct"], 87.5);
+    }
+
+    #[test]
+    fn unclassified_gaps_do_not_disqualify_a_night_from_clinical_metrics() {
+        // 40 wake, 400 light, a 4-epoch (4 min) unclassified gap inside the sleep,
+        // 398 light, a 4-epoch wake, 14 light. The gap must not null the metrics,
+        // must not count as wake, and must not add undeterminable transitions to
+        // fragmentation (the 2→0 and 0→2 edges around it).
+        let mut stages: Vec<i64> = vec![4; 40];
+        stages.extend(vec![2; 400]);
+        stages.extend(vec![0; 4]);
+        stages.extend(vec![2; 398]);
+        stages.extend(vec![4; 4]);
+        stages.extend(vec![2; 14]);
+        assert_eq!(stages.len(), 860);
+        let (metrics, asleep) = sleep_metrics(&stages, 860.0 * 60.0); // 860 epochs in 860 min → epoch = 1 min
+        assert_ne!(metrics, Value::Null, "a gapped night must still yield metrics");
+        assert_eq!(metrics["sol_min"], 40.0); // 40 wake epochs × 1 min
+        assert_eq!(metrics["waso_min"], 4.0); // the interior wake bout; the gap is not wake
+        // classified transitions inside the span: 2→4 and 4→2 around the wake bout.
+        // The two edges around the gap are not determinable and must not count.
+        let frag = metrics["frag_index"].as_f64().unwrap();
+        assert!(frag > 0.0 && frag < 1.0, "two real transitions over ~13.5 h asleep: {frag}");
+        assert_eq!(asleep, 48720); // 812 classified-sleep epochs × 1 min
+    }
+
+    #[test]
+    fn a_night_with_no_classified_sleep_is_still_unscoreable() {
+        let stages = vec![0; 100];
+        let (metrics, asleep) = sleep_metrics(&stages, 50.0 * 60.0);
+        assert_eq!(metrics, Value::Null);
+        assert_eq!(asleep, 0);
     }
 
     #[test]
@@ -3768,6 +3898,72 @@ mod tests {
             "{warn_text}"
         );
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn breath_windows_flow_into_the_disturbance_classification() {
+        // End-to-end wiring: sleep_period_information_2 events (tag 0x6a) accumulate
+        // into the night's breath windows, and the night JSON carries both the
+        // time-true lane and the disturbance classification.
+        let dir = std::env::temp_dir().join(format!("oura-sum-breath-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("breath.db");
+        let _ = std::fs::remove_file(&db);
+        {
+            let store = Store::open(&db).unwrap();
+            drop(store);
+        }
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        // Clock anchor: ring_ds 10_000_000 == unix 1_789_000_000. Every event's
+        // captured_unix must agree with its ds under this mapping (deciseconds), or
+        // the clock rejects the window as an accelerated counter.
+        let anchor_ds = 10_000_000_i64;
+        let anchor_unix = 1_789_000_000_i64;
+        let cap_at = |ds: i64| anchor_unix + (ds - anchor_ds) / 10;
+        conn.execute(
+            "INSERT INTO events (serial, tag, name, ring_timestamp, body, decoded_json, captured_unix)
+             VALUES ('S1', 66, 'time_sync', 10000000, X'', '{\"unix_time\":1789000000}', ?1)",
+            rusqlite::params![cap_at(anchor_ds)],
+        )
+        .unwrap();
+        // One 8-hour bed period: 10_000_000 .. 10_288_000 deciseconds.
+        let (s, e) = (10_000_000_i64, 10_288_000_i64);
+        let mut body = (s as u32).to_le_bytes().to_vec();
+        body.extend_from_slice(&(e as u32).to_le_bytes());
+        conn.execute(
+            "INSERT INTO events (serial, tag, name, ring_timestamp, body, decoded_json, captured_unix)
+             VALUES ('S1', 118, 'bedtime_period', ?1, ?2, ?3, ?4)",
+            rusqlite::params![
+                e,
+                body,
+                format!("{{\"bedtime_start_ds\":{s},\"bedtime_end_ds\":{e},\"duration_hours\":8.0}}"),
+                cap_at(e),
+            ],
+        )
+        .unwrap();
+        // 16 sleep windows every 30 minutes: 14 calm (15 bpm), 2 wild (25 bpm).
+        for i in 0..16_i64 {
+            let ds = s + 9_000 + i * 18_000;
+            let breath = if i == 5 || i == 11 { 25.0 } else { 15.0 };
+            conn.execute(
+                "INSERT INTO events (serial, tag, name, ring_timestamp, body, decoded_json, captured_unix)
+                 VALUES ('S1', 106, 'sleep_period_information_2', ?1, X'', ?2, ?3)",
+                rusqlite::params![ds, format!("{{\"sleep_state\":1,\"breath\":{breath}}}"), cap_at(ds)],
+            )
+            .unwrap();
+        }
+        drop(conn);
+
+        let summary = build_summary(&db, 0.0, &NoModelRunner).unwrap();
+        let night = &summary["nights"][0];
+        let bd = &night["breath_disturbance"];
+        assert_eq!(bd["level"], "few");
+        assert_eq!(bd["disturbed"], 2);
+        assert_eq!(bd["total"], 16);
+        assert_eq!(bd["median_bpm"], 15.0);
+        // The time-true lane carries the same 16 windows.
+        assert_eq!(night["series_t"]["breath"].as_array().unwrap().len(), 16);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

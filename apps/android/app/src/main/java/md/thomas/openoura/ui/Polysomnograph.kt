@@ -1,8 +1,12 @@
 package md.thomas.openoura.ui
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,7 +14,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.material3.Text
@@ -23,18 +29,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import md.thomas.openoura.R
 import md.thomas.openoura.data.NightRow
 import kotlin.math.max
 import kotlin.math.min
@@ -49,7 +60,8 @@ import kotlin.math.roundToInt
 private val GUTTER_W = 76.dp
 private val HYP_H = 84.dp
 private val LANE_H = 44.dp
-private val AXIS_H = 18.dp
+// 8dp of tick marks + the 12-hour label row under them (capture 1000029898).
+private val AXIS_H = 26.dp
 
 private class SignalLane(val v: List<Double>, val color: Color, val dp: Int, val span: List<Double>)
 private class Lane(val label: String, val unit: String, val signal: SignalLane?, val stages: List<Int>?)
@@ -68,6 +80,11 @@ fun Polysomnograph(night: NightRow, modifier: Modifier = Modifier) {
     var plotWidthPx by remember { mutableFloatStateOf(1f) }
     val bubbleHalfWidthPx = with(density) { 18.dp.toPx() }
 
+    // Ticket 34 follow-up: the section's gap union — every lane's real gaps (time-true
+    // series_t lanes + the hypnogram's unclassified epochs), merged onto one axis.
+    // Ticket 38 overlays the alert at the plot's top-right; hidden when the night is clean.
+    val gaps = remember(night) { overnightGaps(night, win) }
+
     Box(
         modifier
             .fillMaxWidth()
@@ -76,11 +93,13 @@ fun Polysomnograph(night: NightRow, modifier: Modifier = Modifier) {
             .pointerInput(lanes.size) {
                 val gutterPx = with(density) { GUTTER_W.toPx() }
                 val plotPx = max(1f, size.width - gutterPx)
-                detectDragGestures(
+                // Horizontal-only: the cursor is purely a time scrubber, and a vertical
+                // swipe starting on the plot must scroll the page, not move the cursor.
+                detectHorizontalDragGestures(
                     onDragStart = { pos ->
                         cursorF = ((pos.x - gutterPx) / plotPx).coerceIn(0f, 1f)
                     },
-                    onDrag = { change, _ ->
+                    onHorizontalDrag = { change, _ ->
                         cursorF = ((change.position.x - gutterPx) / plotPx).coerceIn(0f, 1f)
                     },
                     onDragEnd = { cursorF = null },
@@ -125,14 +144,178 @@ fun Polysomnograph(night: NightRow, modifier: Modifier = Modifier) {
                         }
                         .background(colors.ink, RoundedCornerShape(4.dp))
                         .padding(horizontal = 5.dp, vertical = 1.dp),
-                    fontFamily = Obs.mono,
+                    fontFamily = Obs.prose,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Medium,
                     color = colors.paper,
                 )
             }
         }
+
+        // Ticket 38: the gap alert overlays the plot's top-right corner — drawn ON TOP of
+        // the lanes so the plot never reflows when gaps exist. Tap opens a floating popup.
+        if (gaps.isNotEmpty()) {
+            GapAlertOverlay(gaps)
+        }
     }
+}
+
+/**
+ * Ticket 38: the gap alert — a circled-exclamation icon overlaid at the plot's top-right
+ * corner (drawn on top of the lanes, so the plot never reflows when gaps exist), tinted
+ * coach gold. Tapping it opens a floating popup card with the existing [gapExplanationText];
+ * tap outside or Close to dismiss. The caller gates on gaps being non-empty, so this never
+ * renders on a clean night.
+ */
+@Composable
+private fun BoxScope.GapAlertOverlay(gaps: List<SignalGap>) {
+    val colors = Obs.colors
+    var open by remember { mutableStateOf(false) }
+    Box(
+        Modifier.align(Alignment.TopEnd).clickable { open = true }.padding(6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            painterResource(R.drawable.ic_alert), "gaps in data",
+            Modifier.size(20.dp),
+            colorFilter = ColorFilter.tint(colors.coach),
+        )
+    }
+    if (open) {
+        // The house card grammar (DetailsInfoDialog): surface fill, 16dp radius, ~86% of
+        // the screen width, the existing explanation copy, and a Close affordance; tapping
+        // outside dismisses via onDismissRequest. The popup floats — the page never reflows.
+        Dialog(onDismissRequest = { open = false }) {
+            Column(
+                Modifier.fillMaxWidth(0.86f)
+                    .background(colors.surface, RoundedCornerShape(16.dp))
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(gapExplanationText(gaps), fontFamily = Obs.prose, fontSize = 12.sp, color = colors.ink2)
+                Text(
+                    "Close",
+                    modifier = Modifier.clickable { open = false }.padding(vertical = 6.dp),
+                    fontFamily = Obs.ui,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.ink,
+                )
+            }
+        }
+    }
+}
+
+// ── ticket 34 follow-up: real gaps for the section affordance — pure, unit-tested ──
+
+/** The core buckets each time-true lane into this many equal-time buckets (SERIES_MAX). */
+private const val TIMED_BUCKETS = 240
+
+/**
+ * The real gaps in one time-true lane: `[unix_s, value]` points from `series_t`. The core
+ * buckets them into [TIMED_BUCKETS] equal-time buckets, so a stretch with no samples shows
+ * up as an interval wider than the bucket. Consecutive points further apart than
+ * [gapFactor] × bucketSeconds are a gap; the window spans the two samples. Pure.
+ *
+ * The SignalGap coordinates here are epoch-minutes (unix/60), not minutes-from-midnight:
+ * the affordance only reads durations and counts, and unix differences never wrap across
+ * midnight the way clock minutes do.
+ */
+internal fun timedLaneGaps(points: List<List<Double>>, bucketSeconds: Double, gapFactor: Double = 1.5): List<SignalGap> {
+    if (points.size < 2 || bucketSeconds <= 0.0) return emptyList()
+    val threshold = bucketSeconds * gapFactor
+    val out = ArrayList<SignalGap>()
+    for (i in 1 until points.size) {
+        val prev = points[i - 1].firstOrNull() ?: continue
+        val cur = points[i].firstOrNull() ?: continue
+        if (cur - prev > threshold) out.add(SignalGap(prev / 60.0, cur / 60.0))
+    }
+    return out
+}
+
+/**
+ * The hypnogram's gap source: runs of unclassified epochs (stage codes outside 1..4) —
+ * the same epochs HypnoCanvas leaves empty and breaks. Epochs are 30 s, so a run from
+ * epoch i to epoch j-1 is the window [base + i·0.5, base + j·0.5], where base is the
+ * night's start on the lanes' unix-minute axis (start_unix/60) — ticket 34 follow-up 3
+ * puts the hypnogram on the same axis the time-true lanes use so the merge is meaningful.
+ * The stage origin is approximated by start_unix, so a ±1 min rounding nicety is fine.
+ * Pure.
+ */
+internal fun hypnogramGaps(stages: List<Int>, startUnixMinute: Double): List<SignalGap> {
+    val out = ArrayList<SignalGap>()
+    var runStart = -1
+    for (i in stages.indices) {
+        val unclassified = stages[i] !in 1..4
+        if (unclassified && runStart < 0) runStart = i
+        if (!unclassified && runStart >= 0) {
+            out.add(SignalGap(startUnixMinute + runStart * 0.5, startUnixMinute + i * 0.5))
+            runStart = -1
+        }
+    }
+    if (runStart >= 0) out.add(SignalGap(startUnixMinute + runStart * 0.5, startUnixMinute + stages.size * 0.5))
+    return out
+}
+
+/**
+ * The overnight-signals section's gaps (ticket 34 follow-up): the union of every lane's
+ * real gaps — the time-true `series_t` lanes (bucketed at [TIMED_BUCKETS] over the night)
+ * plus the hypnogram's unclassified epochs. ONE affordance for the whole section: a
+ * per-lane icon would fight the polysomnograph's 76dp gutter and scrubber overlay.
+ */
+internal fun overnightGaps(night: NightRow, win: NightWindow): List<SignalGap> {
+    val out = ArrayList<SignalGap>()
+    val bucketSeconds = win.span * 60.0 / TIMED_BUCKETS
+    night.seriesT?.let { t ->
+        out += timedLaneGaps(t.hr, bucketSeconds)
+        out += timedLaneGaps(t.hrv, bucketSeconds)
+        out += timedLaneGaps(t.spo2, bucketSeconds)
+        out += timedLaneGaps(t.temp, bucketSeconds)
+        out += timedLaneGaps(t.motion, bucketSeconds)
+    }
+    // Ticket 34 follow-up 3: put the hypnogram's epochs on the lanes' unix-minute axis
+    // (start_unix/60 + epoch offset) so mergeGapWindows is meaningful across both. Without
+    // start_unix there is no anchor, so the hypnogram stays off-axis and is left out.
+    val startUnixMinute = night.startUnix?.let { it / 60.0 }
+    if (startUnixMinute != null) {
+        night.reportStages()?.let { out += hypnogramGaps(it, startUnixMinute) }
+    }
+    // Safety clamp: the union can never exceed the night's own span [start_unix, end_unix].
+    val hi = night.endUnix?.let { it / 60.0 }
+    val bounded = if (startUnixMinute != null && hi != null) {
+        out.mapNotNull { g ->
+            val s = max(g.startMinute, startUnixMinute)
+            val e = min(g.endMinute, hi)
+            if (e > s) SignalGap(s, e) else null
+        }
+    } else {
+        out
+    }
+    return mergeGapWindows(bounded)
+}
+
+/**
+ * Coalesce overlapping or adjacent gap windows (ticket 34 follow-up 2). The section copy
+ * sums count/total/longest over this list, so without coalescing a minute missing from
+ * several lanes counts several times — the reported "24h42m of a 10h night". Sort by start,
+ * then fold: a window starting at or before the running window's end widens it instead of
+ * starting a new one. Pure — unit-tested.
+ */
+internal fun mergeGapWindows(gaps: List<SignalGap>): List<SignalGap> {
+    if (gaps.size < 2) return gaps
+    val sorted = gaps.sortedBy { it.startMinute }
+    val out = ArrayList<SignalGap>()
+    var cur = sorted.first()
+    for (g in sorted.drop(1)) {
+        if (g.startMinute <= cur.endMinute) {
+            cur = SignalGap(cur.startMinute, max(cur.endMinute, g.endMinute))
+        } else {
+            out.add(cur)
+            cur = g
+        }
+    }
+    out.add(cur)
+    return out
 }
 
 @Composable
@@ -141,13 +324,15 @@ private fun LaneRow(lane: Lane, cursorF: Float?) {
     val h = if (lane.stages != null) HYP_H else LANE_H
     Row(Modifier.fillMaxWidth().height(h)) {
         Column(Modifier.width(GUTTER_W)) {
-            Text(lane.label, fontFamily = Obs.mono, fontSize = 10.sp, color = colors.ink2)
+            // Quiet gutter: the capture's lane labels sit back from the plot, so the
+            // label drops to muted and the value to secondary ink.
+            Text(lane.label, fontFamily = Obs.prose, fontSize = 10.sp, color = colors.muted)
             Text(
                 gutterValue(lane, cursorF),
-                fontFamily = Obs.mono,
+                fontFamily = Obs.prose,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
-                color = colors.ink,
+                color = colors.ink2,
             )
         }
         Box(Modifier.weight(1f).height(h)) {
@@ -159,39 +344,52 @@ private fun LaneRow(lane: Lane, cursorF: Float?) {
     }
 }
 
+/** Tick marks plus the capture's 12-hour label row ("10:10 PM … 8:46 AM") in label gray. */
 @Composable
 private fun AxisRow(win: NightWindow) {
     val colors = Obs.colors
-    Row(Modifier.fillMaxWidth().height(AXIS_H)) {
-        Box(Modifier.width(GUTTER_W))
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            val ticks = hourTicks(win)
-            Canvas(Modifier.fillMaxSize()) {
-                for (t in ticks) {
-                    val x = size.width * ((t - win.a).toFloat() / win.span)
-                    drawLine(
-                        colors.rule.copy(alpha = 0.5f),
-                        Offset(x, 0f),
-                        Offset(x, size.height * 0.4f),
-                        strokeWidth = 0.5f,
-                    )
+    Column(Modifier.fillMaxWidth().height(AXIS_H)) {
+        Row(Modifier.fillMaxWidth().height(8.dp)) {
+            Box(Modifier.width(GUTTER_W))
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                val ticks = hourTicks(win)
+                Canvas(Modifier.fillMaxSize()) {
+                    for (t in ticks) {
+                        val x = size.width * ((t - win.a).toFloat() / win.span)
+                        drawLine(
+                            colors.rule.copy(alpha = 0.5f),
+                            Offset(x, 0f),
+                            Offset(x, size.height),
+                            strokeWidth = 0.5f,
+                        )
+                    }
                 }
             }
+        }
+        Row(Modifier.fillMaxWidth().weight(1f)) {
+            Box(Modifier.width(GUTTER_W))
+            TimeAxis(axisLabels(win.a, win.b), Modifier.weight(1f))
         }
     }
 }
 
-/** Stepped clinical hypnogram: y = stage level (Awake top → Deep bottom), coloured runs. */
+/**
+ * Stepped clinical hypnogram: y = stage level (Awake top → Deep bottom), each run filled
+ * as a block inside its stage band — the capture's blocky read — with a thin vertical
+ * connector so transitions still step. Unclassified epochs (code outside 1..4) leave the
+ * band empty and break the connector, so gaps read as breaks, not fill.
+ */
 @Composable
 private fun HypnoCanvas(stages: List<Int>, colors: ObsColors) {
     Canvas(Modifier.fillMaxSize()) {
         val n = stages.size
         if (n <= 1) return@Canvas
-        val padT = 8f
-        val plotH = size.height - 16f
+        val padT = size.height * 0.08f
+        val plotH = size.height - 2 * padT
         fun lvl(c: Int) = when (c) { 1 -> 3f; 2 -> 2f; 3 -> 1f; else -> 0f }
         fun yOf(l: Float) = padT + l / 3f * plotH
         fun xOf(i: Int) = size.width * i / (n - 1).toFloat()
+        val bandH = plotH / 3f
 
         for (l in 0..3) {
             val y = yOf(l.toFloat())
@@ -199,7 +397,7 @@ private fun HypnoCanvas(stages: List<Int>, colors: ObsColors) {
         }
 
         var i = 0
-        var prev: Float? = null
+        var prev: Pair<Float, Color>? = null
         while (i < n) {
             val code = stages[i]
             var j = i
@@ -212,12 +410,33 @@ private fun HypnoCanvas(stages: List<Int>, colors: ObsColors) {
             val x1 = xOf(i)
             val x2 = xOf(min(j, n - 1))
             val y = yOf(lvl(code))
-            prev?.let { p ->
-                drawLine(colors.rule.copy(alpha = 0.6f), Offset(x1, p), Offset(x1, y), strokeWidth = 0.8f)
+            val c = colors.stage(code)
+            prev?.let { (py, pc) ->
+                drawLine(pc.copy(alpha = 0.85f), Offset(x1, py), Offset(x1, y), strokeWidth = 1f)
             }
-            drawLine(colors.stage(code), Offset(x1, y), Offset(x2, y), strokeWidth = 2.2f)
-            prev = y
+            val top = (y - bandH * 0.45f).coerceAtLeast(0f)
+            val bottom = (y + bandH * 0.45f).coerceAtMost(size.height)
+            drawRect(c.copy(alpha = 0.92f), topLeft = Offset(x1, top), size = Size(x2 - x1 + 0.5f, bottom - top))
+            prev = y to c
             i = j
+        }
+    }
+}
+
+/**
+ * The capture's hypnogram legend: dot + label, Awake → Deep sleep, dots in the stage
+ * tokens (after ticket 1 those are the blues family plus warm-white awake). Public so the
+ * sleep report can drop its private bar-style legend; the report owns placement.
+ */
+@Composable
+fun SleepStageLegend(modifier: Modifier = Modifier) {
+    val colors = Obs.colors
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        for ((code, name) in listOf(4 to "Awake", 3 to "REM", 2 to "Light", 1 to "Deep sleep")) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Box(Modifier.size(7.dp).background(colors.stage(code), CircleShape))
+                Text(name, fontFamily = Obs.prose, fontSize = 11.sp, color = colors.muted)
+            }
         }
     }
 }

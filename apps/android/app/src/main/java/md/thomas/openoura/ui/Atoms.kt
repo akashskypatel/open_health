@@ -26,28 +26,25 @@ import kotlin.math.abs
 // The small shared pieces of Theme.swift / Components.swift: ObsTag, ObsStat, Rule,
 // VitalCell, SessionRow. Kept together so the Quiet Ink type scale lives in one place.
 
-/** Small all-caps mono label with wide tracking. Port of `ObsTag`. */
+/** Small all-caps label with wide tracking. Port of `ObsTag`. */
 @Composable
 fun ObsTag(text: String, modifier: Modifier = Modifier, color: Color = Obs.colors.muted) {
     Text(
         text = text.uppercase(),
         modifier = modifier,
-        fontFamily = Obs.mono,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.Medium,
-        letterSpacing = 1.6.sp,
+        style = ObsText.eyebrow,
         color = color,
     )
 }
 
-/** A hairline with a small all-caps mono label riding it. Port of `Rule`. */
+/** A hairline with a small all-caps label riding it. Port of `Rule`. */
 @Composable
 fun Rule(text: String, modifier: Modifier = Modifier) {
     val colors = Obs.colors
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
             text = text.uppercase(),
-            fontFamily = Obs.mono,
+            fontFamily = Obs.ui,
             fontSize = 10.sp,
             fontWeight = FontWeight.Medium,
             letterSpacing = 2.sp,
@@ -63,7 +60,7 @@ fun Rule(text: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** Label on the left, mono value on the right. Port of `ObsStat`. */
+/** Label on the left, sans value on the right. Port of `ObsStat`. */
 @Composable
 fun ObsStat(label: String, value: String, accent: Color = Obs.colors.ink, modifier: Modifier = Modifier) {
     Row(
@@ -71,13 +68,13 @@ fun ObsStat(label: String, value: String, accent: Color = Obs.colors.ink, modifi
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.Bottom,
     ) {
-        Text(label, fontFamily = Obs.mono, fontSize = 13.sp, color = Obs.colors.ink2)
+        Text(label, fontFamily = Obs.ui, fontSize = 13.sp, color = Obs.colors.ink2)
         Spacer(Modifier.width(16.dp))
-        Text(value, fontFamily = Obs.mono, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = accent)
+        Text(value, fontFamily = Obs.ui, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = accent)
     }
 }
 
-/** A vitals readout: big mono value, unit, delta vs baseline, sparkline. */
+/** A vitals readout: big sans value, unit, delta vs baseline, sparkline. */
 @Composable
 fun VitalCell(
     tag: String,
@@ -103,25 +100,25 @@ fun VitalCell(
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
                 value,
-                fontFamily = Obs.mono,
+                fontFamily = Obs.ui,
                 fontSize = 26.sp,
                 fontWeight = FontWeight.Medium,
                 color = colors.ink,
             )
             Spacer(Modifier.width(4.dp))
-            Text(unit, fontFamily = Obs.mono, fontSize = 11.sp, color = colors.ink2)
+            Text(unit, fontFamily = Obs.ui, fontSize = 11.sp, color = colors.ink2)
         }
         if (delta != null) {
             val sign = if (delta >= 0) "+" else ""
             Text(
                 "$sign${"%.0f".format(delta)}% vs base",
-                fontFamily = Obs.mono,
+                fontFamily = Obs.ui,
                 fontSize = 10.sp,
                 color = tone,
             )
         }
         if (detail != null) {
-            Text(detail, fontFamily = Obs.mono, fontSize = 10.sp, color = colors.ink2)
+            Text(detail, fontFamily = Obs.ui, fontSize = 10.sp, color = colors.ink2)
         }
         if (series.size > 1) {
             Sparkline(series = series, accent = tone, baseline = baseline, trace = colors.rule)
@@ -140,21 +137,21 @@ fun SessionRow(label: String, durationMin: Int, startHM: String, modifier: Modif
     ) {
         Text(
             actLabel(label),
-            fontFamily = Obs.mono,
+            fontFamily = Obs.ui,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
             color = colors.ink,
         )
         Spacer(Modifier.weight(1f))
-        Text("$durationMin min", fontFamily = Obs.mono, fontSize = 12.sp, color = colors.ink2)
-        Text(startHM, fontFamily = Obs.mono, fontSize = 11.sp, color = colors.muted)
+        Text("$durationMin min", fontFamily = Obs.ui, fontSize = 12.sp, color = colors.ink2)
+        Text(startHM, fontFamily = Obs.ui, fontSize = 11.sp, color = colors.muted)
     }
 }
 
 /** Capitalise an activity label's first letter for display. Port of `actLabel`. */
 fun actLabel(s: String): String = if (s.isEmpty()) s else s[0].uppercase() + s.substring(1)
 
-/** `12.3` / `47` — the mono number formatting used across the readouts. */
+/** `12.3` / `47` — the sans number formatting used across the readouts. */
 fun fmt(value: Double?, decimals: Int = 0, placeholder: String = "—"): String {
     if (value == null || !value.isFinite()) return placeholder
     return if (decimals > 0) "%.${decimals}f".format(value) else "${Math.round(value)}"

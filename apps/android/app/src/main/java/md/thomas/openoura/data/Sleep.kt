@@ -169,6 +169,12 @@ object Sleep {
         val asleepEpochs = stages.count(isSleep)
         val asleepMin = asleepEpochs * epochMin
 
+        // Stage-0 epochs are missing data, not disqualifiers (mirrors oura-summary
+        // `sleep_metrics`): they stay in the epoch-length denominator, are skipped
+        // wherever a stage is classified, and are excluded from the fragmentation
+        // adjacency, where a change across a gap cannot be determined.
+        val classified = span.filter { it != 0 }
+
         val wasoEpochs = span.count { it == 4 }
         val minWake = max(1, ceil(1.0 / epochMin).toInt())
         val awakenings = bouts(span, 4, minWake)
@@ -180,10 +186,15 @@ object Sleep {
         val minRem = max(1, ceil(3.0 / epochMin).toInt())
         val cycles = periods(span, 3, mergeGap, minRem)
 
-        val transitions = (0 until span.size - 1).count { span[it] != span[it + 1] }
+        val transitions = (0 until classified.size - 1).count { classified[it] != classified[it + 1] }
         val fragIndex = if (asleepMin > 0) transitions / (asleepMin / 60.0) else 0.0
 
         val mid = onset + (finalSleep - onset) / 2
+        // Onset latency is measured from the first CLASSIFIED epoch, not the start of
+        // the in-bed window: unclassified time before the first sleep is missing data,
+        // and missing data is not latency.
+        val firstClassified = stages.indexOfFirst { it != 0 }.coerceAtLeast(0)
+        val solEpochs = (onset - firstClassified).coerceAtLeast(0)
         fun halfPct(code: Int): Double? {
             val total = stages.count { it == code }
             if (total == 0) return null
@@ -193,7 +204,7 @@ object Sleep {
 
         return SleepMetrics(
             asleepMin = r1(asleepMin),
-            solMin = r1(onset * epochMin),
+            solMin = r1(solEpochs * epochMin),
             remLatencyMin = remLatency?.let(::r1),
             wasoMin = r1(wasoEpochs * epochMin),
             awakenings = awakenings,
