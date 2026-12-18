@@ -1,6 +1,5 @@
 package md.thomas.openoura.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,12 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -44,8 +38,8 @@ import md.thomas.openoura.R
  * header rides the Sync row so the busy/recent state isn't lost — plus the app version
  * pinned to the panel's bottom edge (per user request; not in the capture).
  *
- * Glyphs are drawn here in the house stroke style (Canvas/DrawScope) rather than added to
- * the nav pill's hand-drawn vector set, which stays untouched.
+ * Glyphs are the user's Iconify vectors (ticket 26) tinted at the call sites; nothing is
+ * drawn by hand here any more.
  */
 @Composable
 fun HomeDrawer(
@@ -74,7 +68,14 @@ fun HomeDrawer(
         Spacer(Modifier.height(32.dp))
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             DrawerRow(
-                icon = { PersonGlyph(Modifier.size(22.dp)) },
+                // Ticket 26: majesticons user-line vector, tinted ink at the same 22dp.
+                icon = {
+                    Image(
+                        painterResource(R.drawable.ic_user), "profile",
+                        Modifier.size(22.dp),
+                        colorFilter = ColorFilter.tint(colors.ink),
+                    )
+                },
                 label = "Profile",
                 onClick = onOpenProfile,
             )
@@ -139,38 +140,5 @@ private fun DrawerRow(
     }
 }
 
-/** The three-bar menu glyph, the capture's top-left hamburger (stroke style). */
-@Composable
-fun HamburgerGlyph(modifier: Modifier = Modifier, color: Color = Obs.colors.ink) {
-    Canvas(modifier) {
-        val stroke = 1.8.dp.toPx()
-        for (f in listOf(0.28f, 0.5f, 0.72f)) {
-            val y = size.height * f
-            drawLine(color, Offset(0f, y), Offset(size.width, y), stroke, cap = StrokeCap.Round)
-        }
-    }
-}
 
-/** Outline person: head circle over a shoulder dome, the drawer's Profile glyph. */
-@Composable
-fun PersonGlyph(modifier: Modifier = Modifier, color: Color = Obs.colors.ink) {
-    Canvas(modifier) {
-        val stroke = 1.7.dp.toPx()
-        val style = Stroke(stroke, cap = StrokeCap.Round)
-        val w = size.width
-        val h = size.height
-        val headR = w * 0.21f
-        drawCircle(color, headR, Offset(w / 2f, h * 0.30f), style = style)
-        val shoulderR = w * 0.34f
-        drawArc(
-            color,
-            startAngle = 180f,
-            sweepAngle = 180f,
-            useCenter = false,
-            topLeft = Offset(w / 2f - shoulderR, h * 0.98f - shoulderR),
-            size = Size(shoulderR * 2, shoulderR * 2),
-            style = style,
-        )
-    }
-}
 

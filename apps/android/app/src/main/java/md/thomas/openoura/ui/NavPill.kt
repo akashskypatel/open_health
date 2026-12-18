@@ -8,11 +8,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,8 +23,9 @@ import md.thomas.openoura.data.VitalKind
 
 /**
  * The Oura app's floating bottom-navigation pill + sync FAB (design spec §3,
- * captures 1000029895-901): four icon slots in a borderless capsule over the page, the
- * active slot underlined, and a circular green FAB to the right. The slots map onto the
+ * captures 1000029895-901): four icon slots floating directly over the page (ticket 24
+ * dropped the capsule chrome), the active slot underlined, and a circular green FAB to
+ * the right. The slots map onto the
  * app's existing destinations (ticket 3): moon → the latest night's sleep report,
  * flame → its activity report, heart/pulse → the heart-rate / HRV trends, and the
  * sync FAB → Sync. (Ticket 20 swapped every glyph to the user's SVG artwork as
@@ -75,10 +74,10 @@ fun NavPill(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Ticket 24: no capsule chrome — the slots and their underlines float directly
+        // over the page like the capture; only the FAB keeps its circle.
         Row(
-            Modifier
-                .background(c.surface, RoundedCornerShape(percent = 50))
-                .padding(horizontal = 12.dp, vertical = 12.dp),
+            Modifier,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             NavSlot(NavTab.Sleep, selected, onSelect)

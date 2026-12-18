@@ -1,5 +1,6 @@
 package md.thomas.openoura.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,11 +21,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import md.thomas.openoura.BuildConfig
+import md.thomas.openoura.R
 import md.thomas.openoura.data.IdealBedtime
 import md.thomas.openoura.data.SleepHealth
 import md.thomas.openoura.data.SleepRegularity
@@ -202,11 +205,15 @@ fun RootScreen(
     }
 }
 
+/** One hero chip: the metric's vector icon over its value, caption under the circle. */
+private data class HeroChip(val icon: Int, val value: String, val caption: String)
+
 /**
- * The capture's score-circle row: dark translucent chips with a micro label over the
- * value and a caption under each. Only the two metrics this build actually measures
- * remain (ticket 14) — Resilience/Readiness were permanent em-dashes in lite — so the
- * pair is centered instead of scroll-packed: two 88dp chips always fit.
+ * The capture's score-circle row: dark translucent chips with the metric's vector icon
+ * over the value (ticket 23 — crescent over the sleep score, heart over the rate, like
+ * the official circles) and a caption under each. Only the two metrics this build
+ * actually measures remain (ticket 14) — Resilience/Readiness were permanent em-dashes
+ * in lite — so the pair is centered instead of scroll-packed: two 88dp chips always fit.
  */
 @Composable
 private fun ScoreCircles(s: Summary, modifier: Modifier = Modifier) {
@@ -214,12 +221,12 @@ private fun ScoreCircles(s: Summary, modifier: Modifier = Modifier) {
     val latest = s.nightForDay(s.days.firstOrNull() ?: "") ?: s.nights.firstOrNull()
     val hr = s.vitals.hr?.latest ?: latest?.avgHr
     val chips = listOf(
-        Triple("SLEEP SCORE", latest?.scoreOutOf100?.toString() ?: "—", "Sleep"),
-        Triple("HEART RATE", hr?.roundToInt()?.toString() ?: "—", "Heart rate"),
+        HeroChip(R.drawable.nav_moon, latest?.scoreOutOf100?.toString() ?: "—", "Sleep"),
+        HeroChip(R.drawable.nav_heart, hr?.roundToInt()?.toString() ?: "—", "Heart rate"),
     )
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            for ((label, value, caption) in chips) {
+            for (chip in chips) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -232,18 +239,17 @@ private fun ScoreCircles(s: Summary, modifier: Modifier = Modifier) {
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            Text(
-                                label,
-                                fontFamily = Obs.prose,
-                                fontSize = 8.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 0.12.em,
-                                color = colors.muted,
+                            // Quiet ink2 under the ink value, like the capture's circles.
+                            Image(
+                                painterResource(chip.icon),
+                                chip.caption,
+                                Modifier.size(18.dp),
+                                colorFilter = ColorFilter.tint(colors.ink2),
                             )
-                            Text(value, fontFamily = Obs.prose, fontSize = 24.sp, color = colors.ink)
+                            Text(chip.value, fontFamily = Obs.prose, fontSize = 24.sp, color = colors.ink)
                         }
                     }
-                    Text(caption, fontFamily = Obs.prose, fontSize = 13.sp, color = colors.ink2)
+                    Text(chip.caption, fontFamily = Obs.prose, fontSize = 13.sp, color = colors.ink2)
                 }
             }
         }
@@ -266,7 +272,12 @@ private fun Header(
                 Modifier.size(44.dp).clickable(onClick = onOpenDrawer),
                 contentAlignment = Alignment.Center,
             ) {
-                HamburgerGlyph(Modifier.size(20.dp))
+                // Ticket 26: majesticons menu-line vector replaces the drawn hamburger.
+                Image(
+                    painterResource(R.drawable.ic_menu), "menu",
+                    Modifier.size(20.dp),
+                    colorFilter = ColorFilter.tint(colors.ink),
+                )
             }
             Spacer(Modifier.width(6.dp))
             Text(

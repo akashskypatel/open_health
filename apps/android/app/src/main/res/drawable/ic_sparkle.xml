@@ -1,0 +1,9 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="16" android:viewportHeight="16">
+<!-- Kubai two-tone sparkle (ticket 22 knob shine): soft outer star + solid inner star. -->
+<group android:translateX="-0.664" android:translateY="-0.664" android:scaleX="1.083" android:scaleY="1.083">
+<path android:fillColor="#66FFFFFF" android:pathData="M7.265 2.599A0.75 0.75 0 0 1 8.735 2.599A6 6 0 0 0 13.401 7.265A0.75 0.75 0 0 1 13.401 8.735A6 6 0 0 0 8.735 13.401A0.75 0.75 0 0 1 7.265 13.401A6 6 0 0 0 2.599 8.735A0.75 0.75 0 0 1 2.599 7.265A6 6 0 0 0 7.265 2.599Z"/>
+<path android:fillColor="#FFFFFFFF" android:pathData="M7.513 5.638A0.5 0.5 0 0 1 8.487 5.638A2.5 2.5 0 0 0 10.362 7.513A0.5 0.5 0 0 1 10.362 8.487A2.5 2.5 0 0 0 8.487 10.362A0.5 0.5 0 0 1 7.513 10.362A2.5 2.5 0 0 0 5.638 8.487A0.5 0.5 0 0 1 5.638 7.513A2.5 2.5 0 0 0 7.513 5.638Z"/>
+</group>
+</vector>
