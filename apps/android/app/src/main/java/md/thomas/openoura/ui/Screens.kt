@@ -254,7 +254,10 @@ fun SleepDebtScreen(debt: SleepDebtSummary, onBack: () -> Unit) {
             val series = debt.days.map {
                 if (cumulative) it.cumulativeDebtMin ?: 0.0 else it.totalSleepMin ?: 0.0
             }
-            if (series.size > 1) {
+            // Ticket 43: when the firm ledger is empty (only the estimated band has
+            // data), the firm series is a flat zero line - showing it under an
+            // ESTIMATED headline just contradicts itself. Stay silent instead.
+            if (series.size > 1 && series.any { it != 0.0 }) {
                 Sparkline(
                     series = series,
                     accent = if (cumulative) colors.debt(debt.state) else colors.chart,
