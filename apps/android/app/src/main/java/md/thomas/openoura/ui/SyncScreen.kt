@@ -129,7 +129,12 @@ fun SyncScreen(ring: RingSync, onBack: () -> Unit, onSynced: () -> Unit) {
     Sheet("Sync", onBack) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, bottom = 40.dp),
+                // Ticket 29: utility screen — keep content clear of the system bar inset.
+                .padding(
+                    start = 20.dp,
+                    end = 20.dp,
+                    bottom = systemBottomInset(),
+                ),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             Text(

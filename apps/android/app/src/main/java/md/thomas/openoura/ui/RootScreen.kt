@@ -61,7 +61,14 @@ fun RootScreen(
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(20.dp),
+            // Ticket 29: the last card scrolls clear of the floating nav — pill clearance
+            // plus the system bar inset — while the page gradient runs to the physical bottom.
+            contentPadding = PaddingValues(
+                start = 20.dp,
+                top = 20.dp,
+                end = 20.dp,
+                bottom = NAV_PILL_CLEARANCE + systemBottomInset(),
+            ),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             item {
@@ -75,7 +82,15 @@ fun RootScreen(
             // Score circles + the ideal-bedtime dial are the capture's hero, directly
             // under the header. The dial replaces the old IdealBedtimeCard row.
             if (s != null) {
-                item { ScoreCircles(s) }
+                item {
+                    ScoreCircles(
+                        s = s,
+                        // Ticket 30: the chips navigate like the pill — Sleep opens the
+                        // latest night's sleep report, Heart rate the heart-rate trend.
+                        onOpenSleep = { s.days.firstOrNull()?.let { onOpenDay(it, true) } },
+                        onOpenHeart = { onOpenVital(VitalKind.HEART_RATE) },
+                    )
+                }
                 IdealBedtime.recommend(s.nights, s.sleepDebt?.takeIf { it.valid }?.needH)?.let { rec ->
                     item { BedtimeHero(rec) }
                 }
@@ -206,7 +221,7 @@ fun RootScreen(
 }
 
 /** One hero chip: the metric's vector icon over its value, caption under the circle. */
-private data class HeroChip(val icon: Int, val value: String, val caption: String)
+private data class HeroChip(val icon: Int, val value: String, val caption: String, val onClick: () -> Unit)
 
 /**
  * The capture's score-circle row: dark translucent chips with the metric's vector icon
@@ -214,20 +229,29 @@ private data class HeroChip(val icon: Int, val value: String, val caption: Strin
  * the official circles) and a caption under each. Only the two metrics this build
  * actually measures remain (ticket 14) — Resilience/Readiness were permanent em-dashes
  * in lite — so the pair is centered instead of scroll-packed: two 88dp chips always fit.
+ * Ticket 30: each whole cell navigates — Sleep to the latest night's sleep report,
+ * Heart rate to its trend — matching the pill's destinations.
  */
 @Composable
-private fun ScoreCircles(s: Summary, modifier: Modifier = Modifier) {
+private fun ScoreCircles(
+    s: Summary,
+    onOpenSleep: () -> Unit,
+    onOpenHeart: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val colors = Obs.colors
     val latest = s.nightForDay(s.days.firstOrNull() ?: "") ?: s.nights.firstOrNull()
     val hr = s.vitals.hr?.latest ?: latest?.avgHr
     val chips = listOf(
-        HeroChip(R.drawable.nav_moon, latest?.scoreOutOf100?.toString() ?: "—", "Sleep"),
-        HeroChip(R.drawable.nav_heart, hr?.roundToInt()?.toString() ?: "—", "Heart rate"),
+        HeroChip(R.drawable.nav_moon, latest?.scoreOutOf100?.toString() ?: "—", "Sleep", onOpenSleep),
+        HeroChip(R.drawable.nav_heart, hr?.roundToInt()?.toString() ?: "—", "Heart rate", onOpenHeart),
     )
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             for (chip in chips) {
+                // Ticket 30: the whole cell (circle + caption) navigates; no-op without days.
                 Column(
+                    Modifier.clickable(enabled = s.days.isNotEmpty(), onClick = chip.onClick),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
