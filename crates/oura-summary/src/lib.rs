@@ -418,14 +418,25 @@ fn sleep_need_s(asleep_by_day: &std::collections::BTreeMap<i64, i32>, day: i64) 
 /// Android's sleep-debt screen works on calendar days, not individual sleep sessions:
 /// a main sleep and a nap ending on the same day both contribute to that day's total.
 /// Build the complete 14-day series here so every client renders the same result.
-fn sleep_debt_summary(asleep_by_day: &std::collections::BTreeMap<i64, i32>) -> Value {
+///
+/// Redesign ticket 43 (owner-selected option 3): the FIRM figure keeps the strict
+/// complete-staging ledger ([asleep_by_day]); scorable partial-coverage nights instead
+/// feed a separate ESTIMATED subtotal ([est_by_day], superset), and days that only
+/// exist there are flagged `"estimated"` in the day series.
+fn sleep_debt_summary(
+    asleep_by_day: &std::collections::BTreeMap<i64, i32>,
+    est_by_day: &std::collections::BTreeMap<i64, i32>,
+    partial_days: &std::collections::BTreeSet<i64>,
+) -> Value {
     use oura_analysis::ported::sleep_debt::{sleep_debt, SleepDebtConfig};
 
-    let Some(&anchor) = asleep_by_day.keys().next_back() else {
+    let Some(&anchor) = est_by_day.keys().next_back().max(asleep_by_day.keys().next_back())
+    else {
         return json!({
             "debt_min": 0, "recent_shortfall_min": 0, "valid": false,
             "need_h": SLEEP_NEED_DEFAULT_H, "valid_days": 0, "window_days": SLEEP_DEBT_DAYS,
             "state": "none", "days": [],
+            "est_debt_min": 0, "est_valid": false, "est_valid_days": 0, "est_state": "none",
         });
     };
     let first = anchor - (SLEEP_DEBT_DAYS - 1);
@@ -457,6 +468,8 @@ fn sleep_debt_summary(asleep_by_day: &std::collections::BTreeMap<i64, i32>) -> V
             "shortfall_min": total.map(|s| ((need_s - s) as f64 / 60.0).round()),
             "cumulative_debt_min": debt.valid.then(|| (debt.debt_s as f64 / 60.0).round()),
             "valid_days": valid_days,
+            // Ticket 43: day whose ledger only exists in the estimated band.
+            "estimated": partial_days.contains(&day) && !asleep_by_day.contains_key(&day),
         }));
     }
 
@@ -479,6 +492,27 @@ fn sleep_debt_summary(asleep_by_day: &std::collections::BTreeMap<i64, i32>) -> V
     } else {
         0.0
     };
+    // Ticket 43: the ESTIMATED subtotal — same machinery over the superset ledger
+    // (firm days plus scorable partial-coverage nights), reported apart, never merged.
+    let est_window = (first..=anchor).rev().collect::<Vec<_>>();
+    let est_actual: Vec<i32> = est_window
+        .iter()
+        .map(|d| est_by_day.get(d).copied().unwrap_or(0))
+        .collect();
+    let est_need: Vec<i32> = est_window.iter().map(|d| sleep_need_s(est_by_day, *d)).collect();
+    let est_debt = sleep_debt(&est_actual, &est_need, &SleepDebtConfig::default());
+    let est_debt_min = if est_debt.valid {
+        (est_debt.debt_s as f64 / 60.0).round()
+    } else {
+        0.0
+    };
+    let est_valid_days = est_actual.iter().filter(|&&s| s > 0).count();
+    let est_state = match est_debt_min {
+        d if d >= 540.0 => "high",
+        d if d >= 360.0 => "moderate",
+        d if d >= 180.0 => "low",
+        _ => "none",
+    };
     json!({
         "debt_min": debt_min,
         "recent_shortfall_min": recent_shortfall_min,
@@ -488,6 +522,10 @@ fn sleep_debt_summary(asleep_by_day: &std::collections::BTreeMap<i64, i32>) -> V
         "window_days": SLEEP_DEBT_DAYS,
         "state": state,
         "days": days,
+        "est_debt_min": est_debt_min,
+        "est_valid": est_debt.valid,
+        "est_valid_days": est_valid_days,
+        "est_state": est_state,
     })
 }
 fn hm(unix_s: f64, tz: impl Into<OffsetHours>) -> String {
@@ -2551,6 +2589,10 @@ pub fn build_summary(
 
     let mut nights_json = Vec::new();
     let mut asleep_by_day: std::collections::BTreeMap<i64, i32> = Default::default();
+    // Ticket 43: superset ledger for the estimated subtotal (firm days plus scorable
+    // partial-coverage nights) and the set of days a partial night landed on.
+    let mut est_asleep_by_day: std::collections::BTreeMap<i64, i32> = Default::default();
+    let mut partial_sleep_days = std::collections::BTreeSet::new();
     let mut incomplete_sleep_days = std::collections::BTreeSet::new();
     // (wake date, biomarkers) per night, oldest first — the Symptom Radar input.
     let mut nightly_biomarkers: Vec<(String, symptoms::NightBiomarkers)> = Vec::new();
@@ -2649,11 +2691,11 @@ pub fn build_summary(
             ]),
             _ => None,
         };
+        let wake_day = (end_unix as i64 + offset_seconds(tz)).div_euclid(86_400);
         if !complete_staging {
-            incomplete_sleep_days.insert((end_unix as i64 + offset_seconds(tz)).div_euclid(86_400));
+            incomplete_sleep_days.insert(wake_day);
         }
         if asleep_s > 0 {
-            let wake_day = (end_unix as i64 + offset_seconds(tz)).div_euclid(86_400);
             *asleep_by_day.entry(wake_day).or_default() += asleep_s;
         }
         let raw_lowest_hr = {
@@ -2709,6 +2751,16 @@ pub fn build_summary(
             coverage_pct,
             is_main_sleep,
         );
+        // Redesign ticket 43 (option 3): a partial-coverage night NEVER joins the
+        // firm debt ledger (the caller still prunes incomplete days), but when it
+        // is scorable under ticket 21's admission it joins the separate estimated
+        // subtotal. Measured asleep only — unknown stretches are not invented.
+        if asleep_s > 0 && (complete_staging || score_available) {
+            *est_asleep_by_day.entry(wake_day).or_default() += asleep_s;
+        }
+        if !complete_staging && score_available {
+            partial_sleep_days.insert(wake_day);
+        }
         let mut night_json = json!({
             "date": date_label(start_unix, tz),
             "ymd": ymd_label(start_unix, tz),
@@ -2823,7 +2875,7 @@ pub fn build_summary(
     nights_json.reverse();
 
     asleep_by_day.retain(|day, _| !incomplete_sleep_days.contains(day));
-    let sleep_debt = sleep_debt_summary(&asleep_by_day);
+    let sleep_debt = sleep_debt_summary(&asleep_by_day, &est_asleep_by_day, &partial_sleep_days);
 
     // Symptom signs for the most recent night, judged against the nights before it.
     // `nights` is oldest-first, so the last entry is tonight and everything before it
@@ -3594,7 +3646,7 @@ mod tests {
         }
         // A one-hour nap belongs to the latest calendar day, making its total 8 h.
         *sleep.entry(104).or_default() += 3600;
-        let value = sleep_debt_summary(&sleep);
+        let value = sleep_debt_summary(&sleep, &sleep, &Default::default());
         assert_eq!(value["valid"], true);
         assert_eq!(value["valid_days"], 5);
         assert_eq!(value["days"].as_array().unwrap().len(), 14);
@@ -3638,9 +3690,48 @@ mod tests {
             (102, 8 * 3600),
             (103, 8 * 3600),
         ]);
-        let value = sleep_debt_summary(&sleep);
+        let value = sleep_debt_summary(&sleep, &sleep, &Default::default());
         assert_eq!(value["valid"], false);
         assert_eq!(value["valid_days"], 4);
+    }
+
+    #[test]
+    fn debt_estimated_band_adds_scorable_partial_days_without_touching_firm() {
+        // Ticket 43 (option 3): firm = 4 complete days (not enough -> invalid);
+        // a scorable partial night on day 104 exists only in the estimated ledger.
+        let firm: std::collections::BTreeMap<i64, i32> = [
+            (100, 6 * 3600),
+            (101, 6 * 3600),
+            (102, 6 * 3600),
+            (103, 6 * 3600),
+        ]
+        .into_iter()
+        .collect();
+        let mut est = firm.clone();
+        est.insert(104, 5 * 3600); // the partial night's measured asleep
+        let partial: std::collections::BTreeSet<i64> = [104].into_iter().collect();
+
+        let value = sleep_debt_summary(&firm, &est, &partial);
+        // Firm unchanged: still four valid days, invalid.
+        assert_eq!(value["valid"], false);
+        assert_eq!(value["valid_days"], 4);
+        // Estimated band: five valid days -> valid, with a real number.
+        assert_eq!(value["est_valid"], true);
+        assert_eq!(value["est_valid_days"], 5);
+        assert!(value["est_debt_min"].as_f64().unwrap() > 0.0);
+        // The partial day is flagged in the series, firm days are not.
+        let days = value["days"].as_array().unwrap();
+        let est_day = days.iter().find(|d| d["date"] != Value::Null && d["estimated"] == true);
+        assert!(est_day.is_some(), "one day carries the estimated flag");
+        assert_eq!(
+            days.iter()
+                .filter(|d| d["estimated"] == Value::Bool(false))
+                .count(),
+            days.len() - 1
+        );
+        // The estimated day has no firm total but does show in the band.
+        let flagged = &days.iter().find(|d| d["estimated"] == true).unwrap()["total_sleep_min"];
+        assert_eq!(flagged, &Value::Null);
     }
 
     #[test]
