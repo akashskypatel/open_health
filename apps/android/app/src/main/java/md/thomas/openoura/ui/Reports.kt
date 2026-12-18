@@ -107,7 +107,9 @@ fun DayReportScreen(
 ) {
     val colors = Obs.colors
     val context = LocalContext.current
-    var sleep by remember(day) { mutableStateOf(startOnSleep) }
+    // Ticket 35: the report's mode follows the route. The old internal `sleep` flag was
+    // keyed on the day alone, so re-entering the SAME day in the other mode (bottom-nav
+    // Sleep↔Activity) kept the stale tab; startOnSleep is the single source of truth.
     // Day navigation lives inside the screen: AppNav owns the route, and the tabs walk
     // s.days locally — seeded from the route, re-seeded whenever the summary reloads.
     var currentDay by remember(s) { mutableStateOf(day) }
@@ -132,7 +134,7 @@ fun DayReportScreen(
             // Ticket 32/36: the shared PageTitle style, inline until the orchestrator
             // lands ObsText.pageTitle in Theme.kt — Obs.serif 22sp Medium ink, centered.
             Text(
-                if (sleep) "Sleep" else "Activity",
+                if (startOnSleep) "Sleep" else "Activity",
                 fontFamily = Obs.serif,
                 fontSize = 22.sp,
                 fontWeight = FontWeight.Medium,
@@ -183,7 +185,7 @@ fun DayReportScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            if (sleep) {
+            if (startOnSleep) {
                 val night = s.nightForDay(currentDay)
                 if (night == null) {
                     item { EmptyNote("No sleep recorded for this morning.") }
