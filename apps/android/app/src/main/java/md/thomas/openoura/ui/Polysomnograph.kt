@@ -73,73 +73,149 @@ fun Polysomnograph(night: NightRow, modifier: Modifier = Modifier) {
     var plotWidthPx by remember { mutableFloatStateOf(1f) }
     val bubbleHalfWidthPx = with(density) { 18.dp.toPx() }
 
-    Box(
-        modifier
-            .fillMaxWidth()
-            .height(totalH)
-            .onSizeChanged { plotWidthPx = max(1f, it.width - with(density) { GUTTER_W.toPx() }) }
-            .pointerInput(lanes.size) {
-                val gutterPx = with(density) { GUTTER_W.toPx() }
-                val plotPx = max(1f, size.width - gutterPx)
-                // Horizontal-only: the cursor is purely a time scrubber, and a vertical
-                // swipe starting on the plot must scroll the page, not move the cursor.
-                detectHorizontalDragGestures(
-                    onDragStart = { pos ->
-                        cursorF = ((pos.x - gutterPx) / plotPx).coerceIn(0f, 1f)
-                    },
-                    onHorizontalDrag = { change, _ ->
-                        cursorF = ((change.position.x - gutterPx) / plotPx).coerceIn(0f, 1f)
-                    },
-                    onDragEnd = { cursorF = null },
-                    onDragCancel = { cursorF = null },
-                )
+    // Ticket 34 follow-up: the section's gap affordance — the union of every lane's real
+    // gaps (time-true series_t lanes + the hypnogram's unclassified epochs).
+    // GapExplanationPill hides itself when the night has none.
+    val gaps = remember(night) { overnightGaps(night, win) }
+
+    Column(modifier.fillMaxWidth()) {
+        GapExplanationPill(gaps)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(totalH)
+                .onSizeChanged { plotWidthPx = max(1f, it.width - with(density) { GUTTER_W.toPx() }) }
+                .pointerInput(lanes.size) {
+                    val gutterPx = with(density) { GUTTER_W.toPx() }
+                    val plotPx = max(1f, size.width - gutterPx)
+                    // Horizontal-only: the cursor is purely a time scrubber, and a vertical
+                    // swipe starting on the plot must scroll the page, not move the cursor.
+                    detectHorizontalDragGestures(
+                        onDragStart = { pos ->
+                            cursorF = ((pos.x - gutterPx) / plotPx).coerceIn(0f, 1f)
+                        },
+                        onHorizontalDrag = { change, _ ->
+                            cursorF = ((change.position.x - gutterPx) / plotPx).coerceIn(0f, 1f)
+                        },
+                        onDragEnd = { cursorF = null },
+                        onDragCancel = { cursorF = null },
+                    )
+                }
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                lanes.forEachIndexed { i, lane ->
+                    LaneRow(lane, cursorF)
+                    if (i < lanes.size - 1) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(0.5.dp)
+                                .background(colors.rule.copy(alpha = 0.25f))
+                        )
+                    }
+                }
+                AxisRow(win)
             }
-    ) {
-        Column(Modifier.fillMaxSize()) {
-            lanes.forEachIndexed { i, lane ->
-                LaneRow(lane, cursorF)
-                if (i < lanes.size - 1) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(0.5.dp)
-                            .background(colors.rule.copy(alpha = 0.25f))
+
+            cursorF?.let { f ->
+                // The scrubber overlay sits above the lanes, inset past the label gutter so
+                // its x maps 1:1 onto the plot area the lanes draw into.
+                Box(Modifier.padding(start = GUTTER_W).fillMaxSize()) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val x = size.width * f
+                        val h = size.height - with(density) { AXIS_H.toPx() }
+                        drawLine(colors.ink.copy(alpha = 0.85f), Offset(x, 0f), Offset(x, h), strokeWidth = 1f)
+                    }
+                    Text(
+                        text = clockAt(win, f.toDouble()),
+                        modifier = Modifier
+                            .offset {
+                                // centre the bubble on the cursor, clamped inside the plot
+                                val half = bubbleHalfWidthPx
+                                IntOffset(
+                                    ((plotWidthPx * f) - half).toInt().coerceIn(0, (plotWidthPx - half * 2).toInt().coerceAtLeast(0)),
+                                    0,
+                                )
+                            }
+                            .background(colors.ink, RoundedCornerShape(4.dp))
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                        fontFamily = Obs.prose,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.paper,
                     )
                 }
             }
-            AxisRow(win)
-        }
-
-        cursorF?.let { f ->
-            // The scrubber overlay sits above the lanes, inset past the label gutter so
-            // its x maps 1:1 onto the plot area the lanes draw into.
-            Box(Modifier.padding(start = GUTTER_W).fillMaxSize()) {
-                Canvas(Modifier.fillMaxSize()) {
-                    val x = size.width * f
-                    val h = size.height - with(density) { AXIS_H.toPx() }
-                    drawLine(colors.ink.copy(alpha = 0.85f), Offset(x, 0f), Offset(x, h), strokeWidth = 1f)
-                }
-                Text(
-                    text = clockAt(win, f.toDouble()),
-                    modifier = Modifier
-                        .offset {
-                            // centre the bubble on the cursor, clamped inside the plot
-                            val half = bubbleHalfWidthPx
-                            IntOffset(
-                                ((plotWidthPx * f) - half).toInt().coerceIn(0, (plotWidthPx - half * 2).toInt().coerceAtLeast(0)),
-                                0,
-                            )
-                        }
-                        .background(colors.ink, RoundedCornerShape(4.dp))
-                        .padding(horizontal = 5.dp, vertical = 1.dp),
-                    fontFamily = Obs.prose,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.paper,
-                )
-            }
         }
     }
+}
+
+// ── ticket 34 follow-up: real gaps for the section affordance — pure, unit-tested ──
+
+/** The core buckets each time-true lane into this many equal-time buckets (SERIES_MAX). */
+private const val TIMED_BUCKETS = 240
+
+/**
+ * The real gaps in one time-true lane: `[unix_s, value]` points from `series_t`. The core
+ * buckets them into [TIMED_BUCKETS] equal-time buckets, so a stretch with no samples shows
+ * up as an interval wider than the bucket. Consecutive points further apart than
+ * [gapFactor] × bucketSeconds are a gap; the window spans the two samples. Pure.
+ *
+ * The SignalGap coordinates here are epoch-minutes (unix/60), not minutes-from-midnight:
+ * the affordance only reads durations and counts, and unix differences never wrap across
+ * midnight the way clock minutes do.
+ */
+internal fun timedLaneGaps(points: List<List<Double>>, bucketSeconds: Double, gapFactor: Double = 1.5): List<SignalGap> {
+    if (points.size < 2 || bucketSeconds <= 0.0) return emptyList()
+    val threshold = bucketSeconds * gapFactor
+    val out = ArrayList<SignalGap>()
+    for (i in 1 until points.size) {
+        val prev = points[i - 1].firstOrNull() ?: continue
+        val cur = points[i].firstOrNull() ?: continue
+        if (cur - prev > threshold) out.add(SignalGap(prev / 60.0, cur / 60.0))
+    }
+    return out
+}
+
+/**
+ * The hypnogram's gap source: runs of unclassified epochs (stage codes outside 1..4) —
+ * the same epochs HypnoCanvas leaves empty and breaks. Epochs are 30 s, so a run from
+ * epoch i to epoch j-1 is the window [start + i·0.5, start + j·0.5] minutes from the
+ * night's start. Pure.
+ */
+internal fun hypnogramGaps(stages: List<Int>, startMinute: Double): List<SignalGap> {
+    val out = ArrayList<SignalGap>()
+    var runStart = -1
+    for (i in stages.indices) {
+        val unclassified = stages[i] !in 1..4
+        if (unclassified && runStart < 0) runStart = i
+        if (!unclassified && runStart >= 0) {
+            out.add(SignalGap(startMinute + runStart * 0.5, startMinute + i * 0.5))
+            runStart = -1
+        }
+    }
+    if (runStart >= 0) out.add(SignalGap(startMinute + runStart * 0.5, startMinute + stages.size * 0.5))
+    return out
+}
+
+/**
+ * The overnight-signals section's gaps (ticket 34 follow-up): the union of every lane's
+ * real gaps — the time-true `series_t` lanes (bucketed at [TIMED_BUCKETS] over the night)
+ * plus the hypnogram's unclassified epochs. ONE affordance for the whole section: a
+ * per-lane icon would fight the polysomnograph's 76dp gutter and scrubber overlay.
+ */
+internal fun overnightGaps(night: NightRow, win: NightWindow): List<SignalGap> {
+    val out = ArrayList<SignalGap>()
+    val bucketSeconds = win.span * 60.0 / TIMED_BUCKETS
+    night.seriesT?.let { t ->
+        out += timedLaneGaps(t.hr, bucketSeconds)
+        out += timedLaneGaps(t.hrv, bucketSeconds)
+        out += timedLaneGaps(t.spo2, bucketSeconds)
+        out += timedLaneGaps(t.temp, bucketSeconds)
+        out += timedLaneGaps(t.motion, bucketSeconds)
+    }
+    night.reportStages()?.let { out += hypnogramGaps(it, win.a.toDouble()) }
+    return out
 }
 
 @Composable
