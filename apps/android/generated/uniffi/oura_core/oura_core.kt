@@ -801,6 +801,10 @@ internal open class UniffiVTableCallbackInterfaceSyncProgressListener(
 
 
 
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -832,10 +836,14 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_oura_core_fn_method_ringsession_factory_reset(`ptr`: Pointer,`keyHex`: RustBuffer.ByValue,`confirmSerial`: RustBuffer.ByValue,
     ): Long
+    fun uniffi_oura_core_fn_method_ringsession_feature_modes_status(`ptr`: Pointer,`keyHex`: RustBuffer.ByValue,`features`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_oura_core_fn_method_ringsession_pair(`ptr`: Pointer,`existingKeyHex`: RustBuffer.ByValue,
     ): Long
     fun uniffi_oura_core_fn_method_ringsession_push_frame(`ptr`: Pointer,`data`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    fun uniffi_oura_core_fn_method_ringsession_set_feature_modes(`ptr`: Pointer,`keyHex`: RustBuffer.ByValue,`requests`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_oura_core_fn_method_ringsession_sync(`ptr`: Pointer,`dbPath`: RustBuffer.ByValue,`keyHex`: RustBuffer.ByValue,`progress`: Long,
     ): Long
     fun uniffi_oura_core_fn_init_callback_vtable_blewriter(`vtable`: UniffiVTableCallbackInterfaceBleWriter,
@@ -1006,9 +1014,13 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_oura_core_checksum_method_ringsession_factory_reset(
     ): Short
+    fun uniffi_oura_core_checksum_method_ringsession_feature_modes_status(
+    ): Short
     fun uniffi_oura_core_checksum_method_ringsession_pair(
     ): Short
     fun uniffi_oura_core_checksum_method_ringsession_push_frame(
+    ): Short
+    fun uniffi_oura_core_checksum_method_ringsession_set_feature_modes(
     ): Short
     fun uniffi_oura_core_checksum_method_ringsession_sync(
     ): Short
@@ -1077,10 +1089,16 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_oura_core_checksum_method_ringsession_factory_reset() != 9780.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_oura_core_checksum_method_ringsession_feature_modes_status() != 4846.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_oura_core_checksum_method_ringsession_pair() != 40653.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oura_core_checksum_method_ringsession_push_frame() != 19557.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oura_core_checksum_method_ringsession_set_feature_modes() != 21580.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oura_core_checksum_method_ringsession_sync() != 10321.toShort()) {
@@ -1181,6 +1199,29 @@ inline fun <T : Disposable?, R> T.use(block: (T) -> R) =
  * @suppress
  * */
 object NoPointer
+
+/**
+ * @suppress
+ */
+public object FfiConverterUByte: FfiConverter<UByte, Byte> {
+    override fun lift(value: Byte): UByte {
+        return value.toUByte()
+    }
+
+    override fun read(buf: ByteBuffer): UByte {
+        return lift(buf.get())
+    }
+
+    override fun lower(value: UByte): Byte {
+        return value.toByte()
+    }
+
+    override fun allocationSize(value: UByte) = 1UL
+
+    override fun write(value: UByte, buf: ByteBuffer) {
+        buf.put(value.toByte())
+    }
+}
 
 /**
  * @suppress
@@ -1609,6 +1650,13 @@ public interface RingSessionInterface {
     suspend fun `factoryReset`(`keyHex`: kotlin.String, `confirmSerial`: kotlin.String): kotlin.String
     
     /**
+     * Ask the ring which mode each listed feature runs in (`GetFeatureStatus`).
+     * Best-effort by design: firmware that never answers yields `mode: None`
+     * rather than an error, so the app can still render its honest fallback.
+     */
+    suspend fun `featureModesStatus`(`keyHex`: kotlin.String, `features`: kotlin.ByteArray): List<FeatureModeStatus>
+    
+    /**
      * Pair with a **factory-reset** ring: install a 16-byte app-auth key over the
      * already-connected link and verify it authenticates. This is the on-device
      * equivalent of the desktop `oura pair`, so a ring can be adopted from the phone
@@ -1627,6 +1675,16 @@ public interface RingSessionInterface {
      * Swift pushes each inbound BLE notification frame here.
      */
     fun `pushFrame`(`data`: kotlin.ByteArray)
+    
+    /**
+     * Set consumer feature modes over this connected link (`SetFeatureMode`) —
+     * the on-device equivalent of the desktop `oura feature-mode` (redesign
+     * ticket 45: e.g. SpO2 stopped measuring for whole nights; AUTOMATIC turns
+     * background measurement back on from the phone, key never leaves it).
+     * Each request gets its own verdict; a firmware that refuses one feature
+     * does not abort the others.
+     */
+    suspend fun `setFeatureModes`(`keyHex`: kotlin.String, `requests`: List<FeatureModeRequest>): List<FeatureModeOutcome>
     
     /**
      * Authenticate, set up the app stream, and drain history events into the DB at
@@ -1784,6 +1842,32 @@ open class RingSession: Disposable, AutoCloseable, RingSessionInterface {
 
     
     /**
+     * Ask the ring which mode each listed feature runs in (`GetFeatureStatus`).
+     * Best-effort by design: firmware that never answers yields `mode: None`
+     * rather than an error, so the app can still render its honest fallback.
+     */
+    @Throws(SyncException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `featureModesStatus`(`keyHex`: kotlin.String, `features`: kotlin.ByteArray) : List<FeatureModeStatus> {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_oura_core_fn_method_ringsession_feature_modes_status(
+                thisPtr,
+                FfiConverterString.lower(`keyHex`),FfiConverterByteArray.lower(`features`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_oura_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_oura_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_oura_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeFeatureModeStatus.lift(it) },
+        // Error FFI converter
+        SyncException.ErrorHandler,
+    )
+    }
+
+    
+    /**
      * Pair with a **factory-reset** ring: install a 16-byte app-auth key over the
      * already-connected link and verify it authenticates. This is the on-device
      * equivalent of the desktop `oura pair`, so a ring can be adopted from the phone
@@ -1829,6 +1913,35 @@ open class RingSession: Disposable, AutoCloseable, RingSessionInterface {
     }
     
     
+
+    
+    /**
+     * Set consumer feature modes over this connected link (`SetFeatureMode`) —
+     * the on-device equivalent of the desktop `oura feature-mode` (redesign
+     * ticket 45: e.g. SpO2 stopped measuring for whole nights; AUTOMATIC turns
+     * background measurement back on from the phone, key never leaves it).
+     * Each request gets its own verdict; a firmware that refuses one feature
+     * does not abort the others.
+     */
+    @Throws(SyncException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `setFeatureModes`(`keyHex`: kotlin.String, `requests`: List<FeatureModeRequest>) : List<FeatureModeOutcome> {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_oura_core_fn_method_ringsession_set_feature_modes(
+                thisPtr,
+                FfiConverterString.lower(`keyHex`),FfiConverterSequenceTypeFeatureModeRequest.lower(`requests`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_oura_core_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_oura_core_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_oura_core_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeFeatureModeOutcome.lift(it) },
+        // Error FFI converter
+        SyncException.ErrorHandler,
+    )
+    }
 
     
     /**
@@ -1892,6 +2005,125 @@ public object FfiConverterTypeRingSession: FfiConverter<RingSession, Pointer> {
         // The Rust code always expects pointers written as 8 bytes,
         // and will fail to compile if they don't fit.
         buf.putLong(Pointer.nativeValue(lower(value)))
+    }
+}
+
+
+
+/**
+ * The ring's per-request verdict. One refused feature never aborts the rest.
+ */
+data class FeatureModeOutcome (
+    var `feature`: kotlin.UByte, 
+    var `mode`: kotlin.UByte, 
+    var `ok`: kotlin.Boolean, 
+    var `error`: kotlin.String?
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFeatureModeOutcome: FfiConverterRustBuffer<FeatureModeOutcome> {
+    override fun read(buf: ByteBuffer): FeatureModeOutcome {
+        return FeatureModeOutcome(
+            FfiConverterUByte.read(buf),
+            FfiConverterUByte.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FeatureModeOutcome) = (
+            FfiConverterUByte.allocationSize(value.`feature`) +
+            FfiConverterUByte.allocationSize(value.`mode`) +
+            FfiConverterBoolean.allocationSize(value.`ok`) +
+            FfiConverterOptionalString.allocationSize(value.`error`)
+    )
+
+    override fun write(value: FeatureModeOutcome, buf: ByteBuffer) {
+            FfiConverterUByte.write(value.`feature`, buf)
+            FfiConverterUByte.write(value.`mode`, buf)
+            FfiConverterBoolean.write(value.`ok`, buf)
+            FfiConverterOptionalString.write(value.`error`, buf)
+    }
+}
+
+
+
+/**
+ * One consumer-feature mode request for `set_feature_modes`. Feature ids and
+ * modes per docs/ring-features.md: 0x02 daytime HR, 0x03 exercise HR, 0x04 SpO2,
+ * 0x08 resting HR, 0x0b real steps, 0x0c experimental, 0x0d CVA PPG, 0x10 ambient
+ * light; mode 0 = OFF, 1 = AUTOMATIC (the ring also knows 2/3, but the apps do
+ * not expose them).
+ */
+data class FeatureModeRequest (
+    var `feature`: kotlin.UByte, 
+    var `mode`: kotlin.UByte
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFeatureModeRequest: FfiConverterRustBuffer<FeatureModeRequest> {
+    override fun read(buf: ByteBuffer): FeatureModeRequest {
+        return FeatureModeRequest(
+            FfiConverterUByte.read(buf),
+            FfiConverterUByte.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FeatureModeRequest) = (
+            FfiConverterUByte.allocationSize(value.`feature`) +
+            FfiConverterUByte.allocationSize(value.`mode`)
+    )
+
+    override fun write(value: FeatureModeRequest, buf: ByteBuffer) {
+            FfiConverterUByte.write(value.`feature`, buf)
+            FfiConverterUByte.write(value.`mode`, buf)
+    }
+}
+
+
+
+/**
+ * What the ring reports a feature currently runs in. `mode` is `None` when the
+ * firmware did not answer GetFeatureStatus (Ring 4 on some firmwares doesn't) —
+ * the app then shows its last-set value instead of a lie.
+ */
+data class FeatureModeStatus (
+    var `feature`: kotlin.UByte, 
+    var `mode`: kotlin.UByte?
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFeatureModeStatus: FfiConverterRustBuffer<FeatureModeStatus> {
+    override fun read(buf: ByteBuffer): FeatureModeStatus {
+        return FeatureModeStatus(
+            FfiConverterUByte.read(buf),
+            FfiConverterOptionalUByte.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FeatureModeStatus) = (
+            FfiConverterUByte.allocationSize(value.`feature`) +
+            FfiConverterOptionalUByte.allocationSize(value.`mode`)
+    )
+
+    override fun write(value: FeatureModeStatus, buf: ByteBuffer) {
+            FfiConverterUByte.write(value.`feature`, buf)
+            FfiConverterOptionalUByte.write(value.`mode`, buf)
     }
 }
 
@@ -2326,6 +2558,38 @@ public object FfiConverterTypeSyncProgressListener: FfiConverterCallbackInterfac
 /**
  * @suppress
  */
+public object FfiConverterOptionalUByte: FfiConverterRustBuffer<kotlin.UByte?> {
+    override fun read(buf: ByteBuffer): kotlin.UByte? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterUByte.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.UByte?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterUByte.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.UByte?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterUByte.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?> {
     override fun read(buf: ByteBuffer): kotlin.String? {
         if (buf.get().toInt() == 0) {
@@ -2404,6 +2668,90 @@ public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.Str
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterString.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeFeatureModeOutcome: FfiConverterRustBuffer<List<FeatureModeOutcome>> {
+    override fun read(buf: ByteBuffer): List<FeatureModeOutcome> {
+        val len = buf.getInt()
+        return List<FeatureModeOutcome>(len) {
+            FfiConverterTypeFeatureModeOutcome.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FeatureModeOutcome>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFeatureModeOutcome.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FeatureModeOutcome>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFeatureModeOutcome.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeFeatureModeRequest: FfiConverterRustBuffer<List<FeatureModeRequest>> {
+    override fun read(buf: ByteBuffer): List<FeatureModeRequest> {
+        val len = buf.getInt()
+        return List<FeatureModeRequest>(len) {
+            FfiConverterTypeFeatureModeRequest.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FeatureModeRequest>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFeatureModeRequest.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FeatureModeRequest>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFeatureModeRequest.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeFeatureModeStatus: FfiConverterRustBuffer<List<FeatureModeStatus>> {
+    override fun read(buf: ByteBuffer): List<FeatureModeStatus> {
+        val len = buf.getInt()
+        return List<FeatureModeStatus>(len) {
+            FfiConverterTypeFeatureModeStatus.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FeatureModeStatus>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFeatureModeStatus.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FeatureModeStatus>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFeatureModeStatus.write(it, buf)
         }
     }
 }

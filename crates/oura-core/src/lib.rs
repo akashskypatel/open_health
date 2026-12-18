@@ -605,6 +605,35 @@ pub fn add_research_marker(db_path: String, label: String) -> Result<f64, SyncEr
     Ok(now)
 }
 
+/// One consumer-feature mode request for `set_feature_modes`. Feature ids and
+/// modes per docs/ring-features.md: 0x02 daytime HR, 0x03 exercise HR, 0x04 SpO2,
+/// 0x08 resting HR, 0x0b real steps, 0x0c experimental, 0x0d CVA PPG, 0x10 ambient
+/// light; mode 0 = OFF, 1 = AUTOMATIC (the ring also knows 2/3, but the apps do
+/// not expose them).
+#[derive(uniffi::Record)]
+pub struct FeatureModeRequest {
+    pub feature: u8,
+    pub mode: u8,
+}
+
+/// The ring's per-request verdict. One refused feature never aborts the rest.
+#[derive(uniffi::Record)]
+pub struct FeatureModeOutcome {
+    pub feature: u8,
+    pub mode: u8,
+    pub ok: bool,
+    pub error: Option<String>,
+}
+
+/// What the ring reports a feature currently runs in. `mode` is `None` when the
+/// firmware did not answer GetFeatureStatus (Ring 4 on some firmwares doesn't) —
+/// the app then shows its last-set value instead of a lie.
+#[derive(uniffi::Record)]
+pub struct FeatureModeStatus {
+    pub feature: u8,
+    pub mode: Option<u8>,
+}
+
 /// A live sync session bound to a connected ring: Swift creates it with a writer,
 /// feeds inbound BLE frames via `push_frame`, then awaits `sync`.
 #[derive(uniffi::Object)]
@@ -810,6 +839,117 @@ impl RingSession {
                 reason: stop.borrow().clone().unwrap_or_else(|| "cancelled".into()) }),
             result = self.factory_reset_inner(key_hex, confirm_serial) => result,
         }
+    }
+
+    /// Ask the ring which mode each listed feature runs in (`GetFeatureStatus`).
+    /// Best-effort by design: firmware that never answers yields `mode: None`
+    /// rather than an error, so the app can still render its honest fallback.
+    pub async fn feature_modes_status(
+        &self,
+        key_hex: String,
+        features: Vec<u8>,
+    ) -> Result<Vec<FeatureModeStatus>, SyncError> {
+        let mut stop = self.stop.subscribe();
+        if let Some(reason) = stop.borrow().clone() {
+            return Err(SyncError::Interrupted { reason });
+        }
+        tokio::select! {
+            biased;
+            _ = stop.changed() => Err(SyncError::Interrupted {
+                reason: stop.borrow().clone().unwrap_or_else(|| "cancelled".into()) }),
+            result = self.feature_modes_status_inner(key_hex, features) => result,
+        }
+    }
+
+    /// Set consumer feature modes over this connected link (`SetFeatureMode`) —
+    /// the on-device equivalent of the desktop `oura feature-mode` (redesign
+    /// ticket 45: e.g. SpO2 stopped measuring for whole nights; AUTOMATIC turns
+    /// background measurement back on from the phone, key never leaves it).
+    /// Each request gets its own verdict; a firmware that refuses one feature
+    /// does not abort the others.
+    pub async fn set_feature_modes(
+        &self,
+        key_hex: String,
+        requests: Vec<FeatureModeRequest>,
+    ) -> Result<Vec<FeatureModeOutcome>, SyncError> {
+        let mut stop = self.stop.subscribe();
+        if let Some(reason) = stop.borrow().clone() {
+            return Err(SyncError::Interrupted { reason });
+        }
+        tokio::select! {
+            biased;
+            _ = stop.changed() => Err(SyncError::Interrupted {
+                reason: stop.borrow().clone().unwrap_or_else(|| "cancelled".into()) }),
+            result = self.set_feature_modes_inner(key_hex, requests) => result,
+        }
+    }
+}
+
+impl RingSession {
+    async fn feature_modes_status_inner(
+        &self,
+        key_hex: String,
+        features: Vec<u8>,
+    ) -> Result<Vec<FeatureModeStatus>, SyncError> {
+        let fail = SyncError::Failed;
+        let key = parse_key(&key_hex)
+            .ok_or_else(|| fail("auth key must be 32 hex chars".into()))?;
+        let transport = FfiTransport {
+            tx: self.tx.clone(),
+            writer: self.writer.clone(),
+        };
+        let client = OuraClient::new(transport);
+        client
+            .authenticate(&key)
+            .await
+            .map_err(|e| fail(format!("authenticating before feature status: {e}")))?;
+        let mut out = Vec::with_capacity(features.len());
+        for feature in features {
+            let mode = match client.feature_status(feature).await {
+                Ok(s) => Some(s.mode),
+                Err(_) => None,
+            };
+            out.push(FeatureModeStatus { feature, mode });
+        }
+        Ok(out)
+    }
+
+    async fn set_feature_modes_inner(
+        &self,
+        key_hex: String,
+        requests: Vec<FeatureModeRequest>,
+    ) -> Result<Vec<FeatureModeOutcome>, SyncError> {
+        let fail = SyncError::Failed;
+        let key = parse_key(&key_hex)
+            .ok_or_else(|| fail("auth key must be 32 hex chars".into()))?;
+        let transport = FfiTransport {
+            tx: self.tx.clone(),
+            writer: self.writer.clone(),
+        };
+        let client = OuraClient::new(transport);
+        client
+            .authenticate(&key)
+            .await
+            .map_err(|e| fail(format!("authenticating before feature change: {e}")))?;
+        let mut out = Vec::with_capacity(requests.len());
+        for r in requests {
+            let outcome = match client.set_feature_mode(r.feature, r.mode).await {
+                Ok(()) => FeatureModeOutcome {
+                    feature: r.feature,
+                    mode: r.mode,
+                    ok: true,
+                    error: None,
+                },
+                Err(e) => FeatureModeOutcome {
+                    feature: r.feature,
+                    mode: r.mode,
+                    ok: false,
+                    error: Some(e.to_string()),
+                },
+            };
+            out.push(outcome);
+        }
+        Ok(out)
     }
 }
 
