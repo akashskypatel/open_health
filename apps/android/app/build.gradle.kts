@@ -29,8 +29,8 @@ android {
         applicationId = "md.thomas.openoura"
         minSdk = 28
         targetSdk = 36
-        versionCode = 11
-        versionName = "0.3.6"
+        versionCode = 12
+        versionName = "0.3.7"
     }
 
     // Mirrors the iOS split between build_run.sh (model-free) and build_run_torch.sh:
