@@ -28,11 +28,10 @@ class NavPillTest {
     }
 
     @Test
-    fun homeAllDaysDebtAndReadinessShowNoActiveTab() {
+    fun homeAllDaysDebtShowNoActiveTab() {
         assertNull(tabFor(Route.Home))
         assertNull(tabFor(Route.AllDays))
         assertNull(tabFor(Route.SleepDebt))
-        assertNull(tabFor(Route.Readiness))
     }
 
     @Test
@@ -44,10 +43,9 @@ class NavPillTest {
     }
 
     @Test
-    fun heartHrvAndReadinessTabsGoToTheirDestinations() {
+    fun heartAndHrvTabsGoToTheirDestinations() {
         assertEquals(Route.Vital(VitalKind.HEART_RATE), routeFor(NavTab.Heart, null))
         assertEquals(Route.Vital(VitalKind.HRV), routeFor(NavTab.Hrv, "2026-12-16"))
-        assertEquals(Route.Readiness, routeFor(NavTab.Readiness, null))
     }
 
     @Test
@@ -57,7 +55,6 @@ class NavPillTest {
         assertTrue(pillVisible(Route.AllDays))
         assertTrue(pillVisible(Route.SleepDebt))
         assertTrue(pillVisible(Route.Vital(VitalKind.HRV)))
-        assertTrue(pillVisible(Route.Readiness))
         assertFalse(pillVisible(Route.Sync))
         assertFalse(pillVisible(Route.Profile))
     }

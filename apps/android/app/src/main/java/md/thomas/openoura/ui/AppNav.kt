@@ -46,7 +46,6 @@ sealed interface Route {
     data object Sync : Route
     data object Profile : Route
     data object SleepDebt : Route
-    data object Readiness : Route
     data class Vital(val kind: VitalKind) : Route
 }
 
@@ -166,8 +165,6 @@ fun AppNav(vm: SummaryViewModel, ring: RingSync, modifier: Modifier = Modifier) 
             kind = r.kind,
             onBack = { route = Route.Home },
         ) }
-
-        Route.Readiness -> Box(base) { ReadinessPlaceholder(onBack = { route = Route.Home }) }
 
         Route.Sync -> SyncScreen(
             ring = ring,
