@@ -192,7 +192,7 @@ class SyncEngine(private val context: Context) {
             return@coroutineScope null
         }
         if (BlePermissions.missing(context).isNotEmpty()) {
-            onStatus("Bluetooth permission is required — grant it and try again")
+            onStatus("needs Bluetooth permission — open Sync to grant it")
             return@coroutineScope null
         }
 
