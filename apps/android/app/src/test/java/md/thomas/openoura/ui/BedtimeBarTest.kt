@@ -3,6 +3,7 @@ package md.thomas.openoura.ui
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
 
 /**
  * Ticket 27 (bedtime-bar): the tick-placement helper is pure; these pin the marker-at-center
@@ -69,6 +70,44 @@ class BedtimeBarTest {
         for (min in listOf(21 * 60 + 45, 23 * 60 + 15, 1 * 60 + 30, 0, 12 * 60)) {
             val labels = hourTicks(min, width, perHour).map { it.label }
             assertEquals(labels.size, labels.distinct().size)
+        }
+    }
+
+    // ── ticket 28: quarter-hour ticks ────────────────────────────────────────
+
+    @Test
+    fun `minor ticks sit on the quarter grid`() {
+        val minors = minorTicks(21 * 60 + 45, width, perHour).sortedBy { it.x }
+        assertTrue(minors.isNotEmpty())
+        assertEquals(minors.size, minors.map { it.x }.distinct().size)
+        for (i in 1 until minors.size) {
+            val gap = minors[i].x - minors[i - 1].x
+            // One quarter-step, or two when :45 is followed by the next hour's :15
+            // (the :00 slot belongs to the hour ticks).
+            assertTrue(abs(gap - perHour / 4f) < 1e-2 || abs(gap - perHour / 2f) < 1e-2)
+        }
+    }
+
+    @Test
+    fun `three minors sit between every pair of hour ticks`() {
+        val hours = hourTicks(21 * 60 + 45, width, perHour)
+        val minors = minorTicks(21 * 60 + 45, width, perHour).map { it.x }
+        for (i in 0 until hours.size - 1) {
+            for (k in 1..3) {
+                val want = hours[i].x + k * perHour / 4f
+                assertTrue(minors.any { abs(it - want) < 1e-2 })
+            }
+        }
+    }
+
+    @Test
+    fun `midnight window minors stay clean`() {
+        val minors = minorTicks(23 * 60 + 15, width, perHour).sortedBy { it.x }
+        assertTrue(minors.isNotEmpty())
+        assertEquals(minors.size, minors.map { it.x }.distinct().size)
+        for (i in 1 until minors.size) {
+            val gap = minors[i].x - minors[i - 1].x
+            assertTrue(abs(gap - perHour / 4f) < 1e-2 || abs(gap - perHour / 2f) < 1e-2)
         }
     }
 }
