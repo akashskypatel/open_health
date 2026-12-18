@@ -1,6 +1,7 @@
 package md.thomas.openoura.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -35,6 +36,7 @@ import md.thomas.openoura.ble.RingSync
 import md.thomas.openoura.ble.RingSyncWorker
 import md.thomas.openoura.ble.SyncScheduler
 import md.thomas.openoura.data.VitalKind
+import androidx.health.connect.client.contracts.HealthPermissionsRequestContract
 import md.thomas.openoura.health.HealthExport
 import md.thomas.openoura.store.ProfileStore
 
@@ -72,11 +74,59 @@ fun AppNav(vm: SummaryViewModel, ring: RingSync, modifier: Modifier = Modifier) 
     var route by remember { mutableStateOf<Route>(Route.Home) }
     var healthNote by remember { mutableStateOf<String?>(null) }
     var healthExportEnabled by remember { mutableStateOf(HealthExport.isEnabled(context)) }
+    val scope = rememberCoroutineScope()
+
+    // Health Connect sharing (redesign 48): writing needs runtime health permissions the
+    // user grants through the Health Connect controller — there is no manifest-only path.
+    // The toggle therefore asks FIRST and only turns on once every requested permission
+    // came back granted; a denial leaves it off with the truth on the note line.
+    var hcPending by remember { mutableStateOf<String?>(null) } // "enable" | "import"
+    val hcGrantLauncher = rememberLauncherForActivityResult(
+        HealthPermissionsRequestContract()
+    ) { granted ->
+        // The contract hands back exactly what was granted — decide on that, not on the
+        // result code, and only then promise anything.
+        val pending = hcPending
+        hcPending = null
+        if (pending == null) return@rememberLauncherForActivityResult
+        val ok = granted?.containsAll(HealthExport.permissions) == true
+        when (pending) {
+            "enable" -> if (ok) {
+                healthExportEnabled = true
+                HealthExport.setEnabled(context, true)
+                healthNote = "Sharing on — the ring's sleep, heart rate, HRV, steps, " +
+                    "energy and distance go to Health Connect after each load."
+                vm.reload() // the refreshed load pushes the current summary
+            } else {
+                healthExportEnabled = false
+                HealthExport.setEnabled(context, false)
+                healthNote = "Permissions not granted — sharing stays off; nothing leaves the phone."
+            }
+            "import" -> if (ok) {
+                HealthExport.importProfile(context) { imported, note ->
+                    healthNote = note
+                    imported?.let { ProfileStore.save(context, it); vm.reload() }
+                }
+            } else healthNote = "Import needs the Health Connect height & weight permissions."
+        }
+    }
+
+    fun openHealthConnectGrant(action: String) {
+        if (!HealthExport.isAvailable(context)) {
+            healthNote = "Health Connect is not available on this device."
+            return
+        }
+        hcPending = action
+        // The library's own contract resolves the right permission UI (the system
+        // controller on API 34+, the Health Connect app below) — hand-rolled action
+        // strings hit exactly the wrong controller on some devices.
+        runCatching { hcGrantLauncher.launch(HealthExport.permissions) }
+            .onFailure { healthNote = "Couldn't open Health Connect's permission screen: ${it.message}" }
+    }
 
     // The left drawer (ticket 13) lives with the nav: the Home header's hamburger opens it,
     // its rows route and close it, and system back closes it before any route back would.
     val drawerState = rememberDrawerState(DrawerValue.Closed)
-    val scope = rememberCoroutineScope()
     val openDrawer: () -> Unit = { scope.launch { drawerState.open() } }
     val closeAndRoute: (Route) -> Unit = { r ->
         scope.launch { drawerState.close() }
@@ -205,17 +255,47 @@ fun AppNav(vm: SummaryViewModel, ring: RingSync, modifier: Modifier = Modifier) 
                 vm.reload()
             },
             onImportHealth = {
-                HealthExport.importProfile(context) { imported, note ->
-                    healthNote = note
-                    imported?.let { ProfileStore.save(context, it); vm.reload() }
+                scope.launch {
+                    val granted = HealthExport.grantedPermissions(context)
+                    val reads = setOf(
+                        "android.permission.health.READ_HEIGHT",
+                        "android.permission.health.READ_WEIGHT",
+                    )
+                    if (granted.containsAll(reads)) {
+                        HealthExport.importProfile(context) { imported, note ->
+                            healthNote = note
+                            imported?.let { ProfileStore.save(context, it); vm.reload() }
+                        }
+                    } else {
+                        openHealthConnectGrant("import")
+                    }
                 }
             },
             healthExportEnabled = healthExportEnabled,
-            onHealthExportChange = {
-                healthExportEnabled = it
-                HealthExport.setEnabled(context, it)
-                healthNote = if (it) "Ring data will be written to Health Connect after each load."
-                else "Health Connect export is off."
+            onHealthExportChange = { want ->
+                if (!want) {
+                    healthExportEnabled = false
+                    HealthExport.setEnabled(context, false)
+                    healthNote = "Health Connect export is off."
+                } else scope.launch {
+                    val granted = HealthExport.grantedPermissions(context)
+                    if (granted.containsAll(HealthExport.permissions)) {
+                        healthExportEnabled = true
+                        HealthExport.setEnabled(context, true)
+                        healthNote = "Sharing on — the ring's sleep, heart rate, HRV, steps, " +
+                            "energy and distance go to Health Connect after each load."
+                        vm.reload()
+                    } else {
+                        // Exactly which permissions the controller is missing — visible in
+                        // diagnostics, because a silent skip here is the root of the
+                        // "sharing does nothing" bug report (redesign 48).
+                        md.thomas.openoura.diag.Diagnostics.log(
+                            "health",
+                            "grant check: missing ${(HealthExport.permissions - granted).joinToString()}",
+                        )
+                        openHealthConnectGrant("enable")
+                    }
+                }
             },
             onRemoveHealthSamples = {
                 HealthExport.removeAll(context) { note -> healthNote = note }

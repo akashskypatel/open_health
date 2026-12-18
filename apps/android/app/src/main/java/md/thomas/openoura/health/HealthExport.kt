@@ -12,7 +12,6 @@ import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.WeightRecord
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
 import androidx.health.connect.client.records.DistanceRecord
-import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
@@ -56,10 +55,18 @@ object HealthExport {
         HealthPermission.getWritePermission(StepsRecord::class),
         HealthPermission.getWritePermission(ActiveCaloriesBurnedRecord::class),
         HealthPermission.getWritePermission(DistanceRecord::class),
-        HealthPermission.getWritePermission(ExerciseSessionRecord::class),
         HealthPermission.getReadPermission(HeightRecord::class),
         HealthPermission.getReadPermission(WeightRecord::class),
     )
+
+    /** What the user has actually granted (empty set when nothing, or no HC present). */
+    suspend fun grantedPermissions(context: Context): Set<String> = try {
+        if (!isAvailable(context)) emptySet()
+        else HealthConnectClient.getOrCreate(context).permissionController.getGrantedPermissions()
+    } catch (e: Throwable) {
+        log("health", "permission read failed: ${e.message}")
+        emptySet()
+    }
 
     fun isAvailable(context: Context): Boolean =
         HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_AVAILABLE
@@ -151,6 +158,28 @@ object HealthExport {
                     )
                 )
             }
+
+            // Time-true heart-rate samples for the night (redesign 48): the core's
+            // series_t pairs carry real unix stamps, so a gap in measurement stays a
+            // gap in Health Connect too instead of a smoothed-over line.
+            night.seriesT?.hr?.let { pts ->
+                val samples = hrSamples(pts)
+                if (samples.isNotEmpty()) {
+                    records.add(
+                        HeartRateRecord(
+                            startTime = samples.first().time,
+                            startZoneOffset = null,
+                            endTime = samples.last().time,
+                            endZoneOffset = null,
+                            samples = samples,
+                            metadata = Metadata.manualEntry(
+                                clientRecordId = "openoura.hr.$id",
+                                clientRecordVersion = 1,
+                            ),
+                        )
+                    )
+                }
+            }
         }
 
         for ((day, stat) in summary.activityDaily) {
@@ -197,8 +226,9 @@ object HealthExport {
 
         if (records.isEmpty()) return
         // insertRecords upserts on clientRecordId, so a re-export replaces rather than
-        // duplicates — the same contract as HealthKit's sync identifier.
-        client.insertRecords(records)
+        // duplicates — the same contract as HealthKit's sync identifier. Chunked because
+        // the IPC payload has a hard per-call cap.
+        for (batch in records.chunked(300)) client.insertRecords(batch)
     }
 
     /** Delete everything this app wrote. */
@@ -211,15 +241,30 @@ object HealthExport {
             val note = try {
                 val client = HealthConnectClient.getOrCreate(context)
                 val everything = TimeRangeFilter.before(Instant.now().plusSeconds(86_400))
-                client.deleteRecords(SleepSessionRecord::class, everything)
-                client.deleteRecords(HeartRateVariabilityRmssdRecord::class, everything)
-                client.deleteRecords(RestingHeartRateRecord::class, everything)
-                client.deleteRecords(StepsRecord::class, everything)
-                client.deleteRecords(ActiveCaloriesBurnedRecord::class, everything)
-                client.deleteRecords(DistanceRecord::class, everything)
-                client.deleteRecords(ExerciseSessionRecord::class, everything)
+                // One failing record type (never granted, for instance) must not stop the
+                // rest — and the note says how much was actually within reach.
+                val deleters = listOf<suspend (HealthConnectClient) -> Unit>(
+                    { c -> c.deleteRecords(SleepSessionRecord::class, everything) },
+                    { c -> c.deleteRecords(HeartRateRecord::class, everything) },
+                    { c -> c.deleteRecords(HeartRateVariabilityRmssdRecord::class, everything) },
+                    { c -> c.deleteRecords(RestingHeartRateRecord::class, everything) },
+                    { c -> c.deleteRecords(StepsRecord::class, everything) },
+                    { c -> c.deleteRecords(ActiveCaloriesBurnedRecord::class, everything) },
+                    { c -> c.deleteRecords(DistanceRecord::class, everything) },
+                )
+                var failed = 0
+                for (del in deleters) {
+                    if (runCatching { del(client) }.isFailure) failed++
+                }
                 Prefs.of(context).edit().remove(Prefs.HEALTH_EXPORT_FP).apply()
-                "Removed Open Oura records from Health Connect."
+                when {
+                    failed == 0 -> "Removed Open Oura records from Health Connect."
+                    failed < deleters.size ->
+                        "Removed Open Oura records where permissions allow; $failed of " +
+                            "${deleters.size} record types couldn't be touched."
+                    else -> "Couldn't remove any records — no matching Health Connect " +
+                        "permissions are granted (the export writes nothing until they are)."
+                }
             } catch (e: Throwable) {
                 "Couldn't remove records: ${e.message}"
             }
@@ -270,6 +315,23 @@ object HealthExport {
         append(s.activityDaily.keys.maxOrNull() ?: "")
     }
 }
+
+/**
+ * `[unix_s, bpm]` pairs from the core's time-true night series → Health Connect samples.
+ * Malformed or implausible points are dropped, never interpolated — a gap in measurement
+ * stays a gap in the shared record.
+ */
+internal fun hrSamples(points: List<List<Double>>): List<HeartRateRecord.Sample> =
+    points.mapNotNull { p ->
+        if (p.size < 2) return@mapNotNull null
+        val at = p[0]
+        val bpm = p[1]
+        if (!at.isFinite() || !bpm.isFinite() || at <= 0 || bpm <= 0 || bpm > 300) return@mapNotNull null
+        HeartRateRecord.Sample(
+            time = Instant.ofEpochSecond(at.toLong()),
+            beatsPerMinute = bpm.toLong(),
+        )
+    }
 
 /**
  * Nights carry a local wall-clock `start`/`end` (HH:MM) against an onset date, and cross
