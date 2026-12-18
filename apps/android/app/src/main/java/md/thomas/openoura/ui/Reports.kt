@@ -107,7 +107,9 @@ fun DayReportScreen(
 ) {
     val colors = Obs.colors
     val context = LocalContext.current
-    var sleep by remember(day) { mutableStateOf(startOnSleep) }
+    // Ticket 35: the report's mode follows the route. The old internal `sleep` flag was
+    // keyed on the day alone, so re-entering the SAME day in the other mode (bottom-nav
+    // Sleep↔Activity) kept the stale tab; startOnSleep is the single source of truth.
     // Day navigation lives inside the screen: AppNav owns the route, and the tabs walk
     // s.days locally — seeded from the route, re-seeded whenever the summary reloads.
     var currentDay by remember(s) { mutableStateOf(day) }
@@ -129,10 +131,13 @@ fun DayReportScreen(
                     colorFilter = ColorFilter.tint(colors.ink),
                 )
             }
+            // Ticket 32/36: the shared PageTitle style, inline until the orchestrator
+            // lands ObsText.pageTitle in Theme.kt — Obs.serif 22sp Medium ink, centered.
             Text(
-                if (sleep) "Sleep" else "Activity",
-                fontFamily = Obs.prose,
-                fontSize = 16.sp,
+                if (startOnSleep) "Sleep" else "Activity",
+                fontFamily = Obs.serif,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Medium,
                 color = colors.ink,
             )
             Box(
@@ -155,8 +160,9 @@ fun DayReportScreen(
                 )
             }
         }
-        // Day tabs: Yesterday/Today beside the newest day, short dates otherwise; the
-        // Sleep/Activity segment keeps its existing behavior at the row's right end.
+        // Day tabs: Yesterday/Today beside the newest day, short dates otherwise.
+        // Ticket 32: the Sleep/Activity segment is gone — the bottom nav switches those
+        // destinations (ticket 35 makes the route the single source of truth).
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -169,12 +175,6 @@ fun DayReportScreen(
             dayStep(days, currentDay, forward = true)?.let { d ->
                 DayTab(dayTabLabel(d, days), active = false) { currentDay = d }
             }
-            Spacer(Modifier.weight(1f))
-            Segmented(
-                options = listOf("Sleep", "Activity"),
-                selectedIndex = if (sleep) 0 else 1,
-                onSelect = { sleep = it == 0 },
-            )
         }
         LazyColumn(
             // Ticket 29: clear the floating nav at max scroll (pill band + system inset).
@@ -185,7 +185,7 @@ fun DayReportScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            if (sleep) {
+            if (startOnSleep) {
                 val night = s.nightForDay(currentDay)
                 if (night == null) {
                     item { EmptyNote("No sleep recorded for this morning.") }
@@ -310,7 +310,8 @@ fun SleepReport(s: Summary, night: NightRow, onOpenDebt: () -> Unit = {}, modifi
         // Ticket 8: the captures' standalone HR/HRV curves (dashed mean baseline,
         // min/max pins, 12h axis). Sample x positions spread evenly across the night
         // window, exactly like the polysomnograph lanes; gap windows break the line
-        // once a gap source exists (none recorded yet, hence the honest pill copy).
+        // once a gap source exists (none recorded yet — ticket 34 hides the gap
+        // affordance entirely until real gaps can exist, so these charts carry none).
         night.series?.let { ser ->
             val win = remember(night) { nightWindow(night) }
             fun seriesFor(values: List<Double>) = SignalSeries(
@@ -320,12 +321,10 @@ fun SleepReport(s: Summary, night: NightRow, onOpenDebt: () -> Unit = {}, modifi
             )
             if (ser.hr.size > 1) {
                 Rule("heart rate")
-                GapExplanationPill(emptyList())
                 SignalChart(seriesFor(ser.hr), height = 110.dp)
             }
             if (ser.hrv.size > 1) {
                 Rule("hrv")
-                GapExplanationPill(emptyList())
                 SignalChart(seriesFor(ser.hrv), height = 110.dp)
             }
         }
