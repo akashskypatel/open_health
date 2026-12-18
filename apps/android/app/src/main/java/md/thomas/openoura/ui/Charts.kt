@@ -1,9 +1,11 @@
 package md.thomas.openoura.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,9 +15,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -27,17 +29,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import md.thomas.openoura.R
 import md.thomas.openoura.data.SleepTimes
 import kotlin.math.abs
 import kotlin.math.max
@@ -579,26 +584,29 @@ fun StageSummaryBars(rows: List<StageSummaryRow>, modifier: Modifier = Modifier)
 }
 
 /**
- * The capture's "Why the gaps?" pill: surface fill, no border, radius 999, right-aligned
- * like the capture. Tapping toggles an inline explanation panel whose copy comes from the
- * pure [gapExplanationText] helper, so the report never owns the sentence.
+ * The capture's "Why the gaps?" treatment (ticket 34): renders NOTHING when the series
+ * has no real gaps; where gaps exist a small circled-exclamation icon in the attention
+ * gold sits right-aligned where the pill used to be, and tapping it toggles the inline
+ * explanation panel whose copy comes from the pure [gapExplanationText] helper, so the
+ * report never owns the sentence.
  */
 @Composable
 fun GapExplanationPill(gaps: List<SignalGap>, modifier: Modifier = Modifier) {
     val colors = Obs.colors
+    if (gaps.filter { it.endMinute > it.startMinute }.isEmpty()) return
     var open by remember { mutableStateOf(false) }
     Column(modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth()) {
             Spacer(Modifier.weight(1f))
-            Text(
-                "Why the gaps?",
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(colors.surface)
-                    .clickable { open = !open }
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
-                fontFamily = Obs.prose, fontSize = 12.sp, color = colors.ink,
-            )
+            // Ticket 34: icon-only affordance — circled exclamation, coach gold, tap
+            // opens the same explanation. 6dp padding keeps the hit target thumb-sized.
+            Box(Modifier.clickable { open = !open }.padding(6.dp)) {
+                Image(
+                    painterResource(R.drawable.ic_alert), "gaps in data",
+                    Modifier.size(20.dp),
+                    colorFilter = ColorFilter.tint(colors.coach),
+                )
+            }
         }
         if (open) {
             Text(

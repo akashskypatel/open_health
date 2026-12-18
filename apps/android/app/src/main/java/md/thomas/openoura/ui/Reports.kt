@@ -308,7 +308,8 @@ fun SleepReport(s: Summary, night: NightRow, onOpenDebt: () -> Unit = {}, modifi
         // Ticket 8: the captures' standalone HR/HRV curves (dashed mean baseline,
         // min/max pins, 12h axis). Sample x positions spread evenly across the night
         // window, exactly like the polysomnograph lanes; gap windows break the line
-        // once a gap source exists (none recorded yet, hence the honest pill copy).
+        // once a gap source exists (none recorded yet — ticket 34 hides the gap
+        // affordance entirely until real gaps can exist, so these charts carry none).
         night.series?.let { ser ->
             val win = remember(night) { nightWindow(night) }
             fun seriesFor(values: List<Double>) = SignalSeries(
@@ -318,12 +319,10 @@ fun SleepReport(s: Summary, night: NightRow, onOpenDebt: () -> Unit = {}, modifi
             )
             if (ser.hr.size > 1) {
                 Rule("heart rate")
-                GapExplanationPill(emptyList())
                 SignalChart(seriesFor(ser.hr), height = 110.dp)
             }
             if (ser.hrv.size > 1) {
                 Rule("hrv")
-                GapExplanationPill(emptyList())
                 SignalChart(seriesFor(ser.hrv), height = 110.dp)
             }
         }
