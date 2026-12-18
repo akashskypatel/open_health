@@ -60,6 +60,22 @@ data class NightSeries(
     val motion: List<Double> = emptyList(),
 )
 
+/**
+ * The time-true twin of [NightSeries] (ticket 34 follow-up): `[unix_s, value]` points per
+ * lane, bucketed into 240 equal-time buckets by the core, so a stretch with no samples
+ * stays a gap instead of being spread evenly. Feeds the gap affordance, not the lanes'
+ * drawing — the polysomnograph still renders the flat [NightSeries].
+ */
+@Serializable
+data class NightTimedSeries(
+    val hr: List<List<Double>> = emptyList(),
+    val hrv: List<List<Double>> = emptyList(),
+    val spo2: List<List<Double>> = emptyList(),
+    val temp: List<List<Double>> = emptyList(),
+    val motion: List<List<Double>> = emptyList(),
+    val breath: List<List<Double>> = emptyList(),
+)
+
 @Serializable
 data class ScoreComponent(
     val key: String,
@@ -120,6 +136,7 @@ data class NightRow(
     val efficiency: Double? = null,
     val stages: List<Int>? = null,
     val series: NightSeries? = null,
+    @SerialName("series_t") val seriesT: NightTimedSeries? = null,
 ) {
     val id: String get() = (date ?: "") + (start ?: "")
     val timeline: List<Int>? get() = fullStages?.takeIf { it.isNotEmpty() } ?: stages
