@@ -206,6 +206,8 @@ fun VitalTrendScreen(s: Summary, kind: VitalKind, onBack: () -> Unit) {
 fun SleepDebtScreen(debt: SleepDebtSummary, onBack: () -> Unit) {
     val colors = Obs.colors
     var cumulative by remember { mutableStateOf(true) }
+    // Ticket 43: how many of the window's days reach the ledger only via the band.
+    val estOnlyDays = debt.days.count { it.estimated }
     Sheet("Sleep Debt", onBack) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -217,13 +219,33 @@ fun SleepDebtScreen(debt: SleepDebtSummary, onBack: () -> Unit) {
                 ),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            Text(
-                if (debt.valid) fmtMinutes(debt.debtMin) else "—",
-                fontFamily = Obs.ui,
-                fontSize = 34.sp,
-                fontWeight = FontWeight.Medium,
-                color = colors.debt(debt.state),
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    when {
+                        debt.valid -> fmtMinutes(debt.debtMin)
+                        debt.estValid -> fmtMinutes(debt.estDebtMin)
+                        else -> "—"
+                    },
+                    fontFamily = Obs.ui,
+                    fontSize = 34.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.debt(if (debt.valid) debt.state else debt.estState),
+                )
+                // Ticket 43 (option 3): the estimated subtotal, shown apart from the firm one.
+                if (debt.estValid && (!debt.valid || debt.estDebtMin != debt.debtMin)) {
+                    Text(
+                        if (debt.valid) {
+                            "Estimated incl. $estOnlyDays partial night" +
+                                (if (estOnlyDays == 1) "" else "s") + ": ${fmtMinutes(debt.estDebtMin)}"
+                        } else {
+                            "Estimated from ${debt.estValidDays} days — $estOnlyDays had staging holes"
+                        },
+                        fontFamily = Obs.prose,
+                        fontSize = 13.sp,
+                        color = colors.muted,
+                    )
+                }
+            }
             Segmented(
                 options = listOf("Cumulative debt", "Total sleep"),
                 selectedIndex = if (cumulative) 0 else 1,
@@ -232,7 +254,10 @@ fun SleepDebtScreen(debt: SleepDebtSummary, onBack: () -> Unit) {
             val series = debt.days.map {
                 if (cumulative) it.cumulativeDebtMin ?: 0.0 else it.totalSleepMin ?: 0.0
             }
-            if (series.size > 1) {
+            // Ticket 43: when the firm ledger is empty (only the estimated band has
+            // data), the firm series is a flat zero line - showing it under an
+            // ESTIMATED headline just contradicts itself. Stay silent instead.
+            if (series.size > 1 && series.any { it != 0.0 }) {
                 Sparkline(
                     series = series,
                     accent = if (cumulative) colors.debt(debt.state) else colors.chart,
@@ -261,7 +286,13 @@ fun SleepDebtScreen(debt: SleepDebtSummary, onBack: () -> Unit) {
                     "and compared against a nightly need personalised from your own last 90 " +
                     "days (outlier-filtered, clamped to 7–9 h, rounded to 15 minutes). A night " +
                     "never sets its own need. The window is the last ${debt.windowDays} days " +
-                    "and needs at least five with data; right now ${debt.validDays} qualify.",
+                    "and needs at least five with data; right now ${debt.validDays} qualify." +
+                    // Ticket 43: name the band only when it carries anything.
+                    if (debt.estValid && estOnlyDays > 0) {
+                        " Nights with unclassified stretches are kept out of the firm figure; " +
+                            "$estOnlyDays of them ${if (estOnlyDays == 1) "is" else "are"} scorable " +
+                            "and feed the separate estimated subtotal."
+                    } else "",
                 fontFamily = Obs.prose,
                 fontSize = 14.sp,
                 color = colors.ink2,

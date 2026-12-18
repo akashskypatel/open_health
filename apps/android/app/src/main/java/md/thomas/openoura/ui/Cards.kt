@@ -194,6 +194,31 @@ fun SleepDebtCard(debt: SleepDebtSummary, onOpen: () -> Unit, modifier: Modifier
                 Text("None", fontFamily = Obs.ui, fontSize = 11.sp, color = colors.muted)
                 Text("High", fontFamily = Obs.ui, fontSize = 11.sp, color = colors.muted)
             }
+        } else if (debt.estValid) {
+            // Ticket 43 (option 3): no firm figure yet, but the estimated band has one.
+            val partials = debt.days.count { it.estimated }
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    fmtMinutes(debt.estDebtMin),
+                    fontFamily = Obs.ui,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.ink,
+                )
+                Text(
+                    "ESTIMATED",
+                    modifier = Modifier.padding(start = 8.dp, bottom = 4.dp),
+                    style = ObsText.eyebrow,
+                    color = colors.muted,
+                )
+            }
+            Text(
+                "Incl. $partials partial night" + (if (partials == 1) "" else "s") +
+                    " — the firm figure needs five fully staged days.",
+                fontFamily = Obs.prose,
+                fontSize = 13.sp,
+                color = colors.ink2,
+            )
         } else {
             Text(
                 "—",

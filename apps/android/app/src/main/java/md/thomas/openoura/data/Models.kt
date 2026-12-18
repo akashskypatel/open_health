@@ -206,6 +206,8 @@ data class SleepDebtDay(
     @SerialName("shortfall_min") val shortfallMin: Double? = null,
     @SerialName("cumulative_debt_min") val cumulativeDebtMin: Double? = null,
     @SerialName("valid_days") val validDays: Int,
+    // Ticket 43: this day reaches the ledger only through the estimated band.
+    val estimated: Boolean = false,
 )
 
 @Serializable
@@ -218,6 +220,12 @@ data class SleepDebtSummary(
     @SerialName("window_days") val windowDays: Int = 14,
     val state: String = "none",
     val days: List<SleepDebtDay> = emptyList(),
+    // Ticket 43 (option 3): a separate ESTIMATED subtotal that also counts scorable
+    // partial-coverage nights; never merged with the firm figure above.
+    @SerialName("est_debt_min") val estDebtMin: Double = 0.0,
+    @SerialName("est_valid") val estValid: Boolean = false,
+    @SerialName("est_valid_days") val estValidDays: Int = 0,
+    @SerialName("est_state") val estState: String = "none",
 )
 
 @Serializable
