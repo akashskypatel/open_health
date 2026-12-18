@@ -1,9 +1,12 @@
 package md.thomas.openoura.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,17 +31,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import md.thomas.openoura.R
 import md.thomas.openoura.data.NightRow
 import kotlin.math.max
 import kotlin.math.min
@@ -73,78 +80,127 @@ fun Polysomnograph(night: NightRow, modifier: Modifier = Modifier) {
     var plotWidthPx by remember { mutableFloatStateOf(1f) }
     val bubbleHalfWidthPx = with(density) { 18.dp.toPx() }
 
-    // Ticket 34 follow-up: the section's gap affordance — the union of every lane's real
-    // gaps (time-true series_t lanes + the hypnogram's unclassified epochs).
-    // GapExplanationPill hides itself when the night has none.
+    // Ticket 34 follow-up: the section's gap union — every lane's real gaps (time-true
+    // series_t lanes + the hypnogram's unclassified epochs), merged onto one axis.
+    // Ticket 38 overlays the alert at the plot's top-right; hidden when the night is clean.
     val gaps = remember(night) { overnightGaps(night, win) }
 
-    Column(modifier.fillMaxWidth()) {
-        GapExplanationPill(gaps)
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(totalH)
-                .onSizeChanged { plotWidthPx = max(1f, it.width - with(density) { GUTTER_W.toPx() }) }
-                .pointerInput(lanes.size) {
-                    val gutterPx = with(density) { GUTTER_W.toPx() }
-                    val plotPx = max(1f, size.width - gutterPx)
-                    // Horizontal-only: the cursor is purely a time scrubber, and a vertical
-                    // swipe starting on the plot must scroll the page, not move the cursor.
-                    detectHorizontalDragGestures(
-                        onDragStart = { pos ->
-                            cursorF = ((pos.x - gutterPx) / plotPx).coerceIn(0f, 1f)
-                        },
-                        onHorizontalDrag = { change, _ ->
-                            cursorF = ((change.position.x - gutterPx) / plotPx).coerceIn(0f, 1f)
-                        },
-                        onDragEnd = { cursorF = null },
-                        onDragCancel = { cursorF = null },
-                    )
-                }
-        ) {
-            Column(Modifier.fillMaxSize()) {
-                lanes.forEachIndexed { i, lane ->
-                    LaneRow(lane, cursorF)
-                    if (i < lanes.size - 1) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(0.5.dp)
-                                .background(colors.rule.copy(alpha = 0.25f))
-                        )
-                    }
-                }
-                AxisRow(win)
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(totalH)
+            .onSizeChanged { plotWidthPx = max(1f, it.width - with(density) { GUTTER_W.toPx() }) }
+            .pointerInput(lanes.size) {
+                val gutterPx = with(density) { GUTTER_W.toPx() }
+                val plotPx = max(1f, size.width - gutterPx)
+                // Horizontal-only: the cursor is purely a time scrubber, and a vertical
+                // swipe starting on the plot must scroll the page, not move the cursor.
+                detectHorizontalDragGestures(
+                    onDragStart = { pos ->
+                        cursorF = ((pos.x - gutterPx) / plotPx).coerceIn(0f, 1f)
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        cursorF = ((change.position.x - gutterPx) / plotPx).coerceIn(0f, 1f)
+                    },
+                    onDragEnd = { cursorF = null },
+                    onDragCancel = { cursorF = null },
+                )
             }
-
-            cursorF?.let { f ->
-                // The scrubber overlay sits above the lanes, inset past the label gutter so
-                // its x maps 1:1 onto the plot area the lanes draw into.
-                Box(Modifier.padding(start = GUTTER_W).fillMaxSize()) {
-                    Canvas(Modifier.fillMaxSize()) {
-                        val x = size.width * f
-                        val h = size.height - with(density) { AXIS_H.toPx() }
-                        drawLine(colors.ink.copy(alpha = 0.85f), Offset(x, 0f), Offset(x, h), strokeWidth = 1f)
-                    }
-                    Text(
-                        text = clockAt(win, f.toDouble()),
-                        modifier = Modifier
-                            .offset {
-                                // centre the bubble on the cursor, clamped inside the plot
-                                val half = bubbleHalfWidthPx
-                                IntOffset(
-                                    ((plotWidthPx * f) - half).toInt().coerceIn(0, (plotWidthPx - half * 2).toInt().coerceAtLeast(0)),
-                                    0,
-                                )
-                            }
-                            .background(colors.ink, RoundedCornerShape(4.dp))
-                            .padding(horizontal = 5.dp, vertical = 1.dp),
-                        fontFamily = Obs.prose,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = colors.paper,
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            lanes.forEachIndexed { i, lane ->
+                LaneRow(lane, cursorF)
+                if (i < lanes.size - 1) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(0.5.dp)
+                            .background(colors.rule.copy(alpha = 0.25f))
                     )
                 }
+            }
+            AxisRow(win)
+        }
+
+        cursorF?.let { f ->
+            // The scrubber overlay sits above the lanes, inset past the label gutter so
+            // its x maps 1:1 onto the plot area the lanes draw into.
+            Box(Modifier.padding(start = GUTTER_W).fillMaxSize()) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val x = size.width * f
+                    val h = size.height - with(density) { AXIS_H.toPx() }
+                    drawLine(colors.ink.copy(alpha = 0.85f), Offset(x, 0f), Offset(x, h), strokeWidth = 1f)
+                }
+                Text(
+                    text = clockAt(win, f.toDouble()),
+                    modifier = Modifier
+                        .offset {
+                            // centre the bubble on the cursor, clamped inside the plot
+                            val half = bubbleHalfWidthPx
+                            IntOffset(
+                                ((plotWidthPx * f) - half).toInt().coerceIn(0, (plotWidthPx - half * 2).toInt().coerceAtLeast(0)),
+                                0,
+                            )
+                        }
+                        .background(colors.ink, RoundedCornerShape(4.dp))
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                    fontFamily = Obs.prose,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.paper,
+                )
+            }
+        }
+
+        // Ticket 38: the gap alert overlays the plot's top-right corner — drawn ON TOP of
+        // the lanes so the plot never reflows when gaps exist. Tap opens a floating popup.
+        if (gaps.isNotEmpty()) {
+            GapAlertOverlay(gaps)
+        }
+    }
+}
+
+/**
+ * Ticket 38: the gap alert — a circled-exclamation icon overlaid at the plot's top-right
+ * corner (drawn on top of the lanes, so the plot never reflows when gaps exist), tinted
+ * coach gold. Tapping it opens a floating popup card with the existing [gapExplanationText];
+ * tap outside or Close to dismiss. The caller gates on gaps being non-empty, so this never
+ * renders on a clean night.
+ */
+@Composable
+private fun BoxScope.GapAlertOverlay(gaps: List<SignalGap>) {
+    val colors = Obs.colors
+    var open by remember { mutableStateOf(false) }
+    Box(
+        Modifier.align(Alignment.TopEnd).clickable { open = true }.padding(6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            painterResource(R.drawable.ic_alert), "gaps in data",
+            Modifier.size(20.dp),
+            colorFilter = ColorFilter.tint(colors.coach),
+        )
+    }
+    if (open) {
+        // The house card grammar (DetailsInfoDialog): surface fill, 16dp radius, ~86% of
+        // the screen width, the existing explanation copy, and a Close affordance; tapping
+        // outside dismisses via onDismissRequest. The popup floats — the page never reflows.
+        Dialog(onDismissRequest = { open = false }) {
+            Column(
+                Modifier.fillMaxWidth(0.86f)
+                    .background(colors.surface, RoundedCornerShape(16.dp))
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(gapExplanationText(gaps), fontFamily = Obs.prose, fontSize = 12.sp, color = colors.ink2)
+                Text(
+                    "Close",
+                    modifier = Modifier.clickable { open = false }.padding(vertical = 6.dp),
+                    fontFamily = Obs.ui,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.ink,
+                )
             }
         }
     }
