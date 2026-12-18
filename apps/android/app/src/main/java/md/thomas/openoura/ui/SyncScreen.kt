@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -43,11 +44,15 @@ import kotlinx.coroutines.launch
 import md.thomas.openoura.ble.BlePermissions
 import md.thomas.openoura.ble.FeatureRowDisplay
 import md.thomas.openoura.ble.RingFeature
+import md.thomas.openoura.ble.KeyDisplay
+import md.thomas.openoura.ble.KeyRevealed
 import md.thomas.openoura.ble.RingFeatureTable
 import md.thomas.openoura.ble.RingFeatures
+import md.thomas.openoura.ble.RingPairing
 import md.thomas.openoura.ble.RingSync
 import md.thomas.openoura.ble.SyncEngine
 import md.thomas.openoura.ble.displayNote
+import md.thomas.openoura.ble.ringKeyFileName
 import md.thomas.openoura.ble.rowDisplay
 import md.thomas.openoura.ble.switchOn
 import md.thomas.openoura.diag.Diagnostics
@@ -114,6 +119,109 @@ fun SyncScreen(ring: RingSync, onBack: () -> Unit, onSynced: () -> Unit) {
                 is DatabaseExport.Result.Failed -> "export failed: ${result.message}"
             }
         }
+    }
+
+    // Pairing + factory reset (redesign 46/47): the same short-lived ring session as the
+    // feature toggles, so the same gates. Pairing works with NO key stored — that is the
+    // point: it mints one on the phone and shows it exactly once, copy + save-file behind
+    // an explicit warning. The wipe rides a two-screen warned gate (resetStep 1 → 2).
+    var pairPending by remember { mutableStateOf(false) }
+    var pairNote by remember { mutableStateOf<String?>(null) }
+    var revealedKey by remember { mutableStateOf<KeyRevealed?>(null) }
+    var keyShown by remember { mutableStateOf(false) }
+    var savedKeyNote by remember { mutableStateOf<String?>(null) }
+    var pendingInstallKey by remember { mutableStateOf<String?>(null) }
+    var pendingPair by remember { mutableStateOf(false) }
+    var pendingReset by remember { mutableStateOf(false) }
+    var resetStep by remember { mutableStateOf(0) }
+    var resetPending by remember { mutableStateOf(false) }
+    var resetNote by remember { mutableStateOf<String?>(null) }
+
+    fun startPairing(existingKeyHex: String?) {
+        if (pairPending || ring.busy || SyncEngine.isRunning()) {
+            if (ring.busy || SyncEngine.isRunning()) pairNote = "sync in progress — try after"
+            return
+        }
+        pairPending = true
+        pairNote = if (existingKeyHex.isNullOrEmpty()) "pairing…" else "installing that key…"
+        scope.launch {
+            val result = RingPairing.pair(context, scope, existingKeyHex)
+            pairPending = false
+            pairNote = result.line
+            result.report?.let { revealedKey = KeyRevealed(it.serial, it.keyHex, it.minted) }
+        }
+    }
+
+    fun runFactoryReset() {
+        if (resetPending) return
+        if (ring.busy || SyncEngine.isRunning()) {
+            resetNote = "sync in progress — reset after it finishes"
+            return
+        }
+        resetPending = true
+        resetNote = "resetting the ring…"
+        scope.launch {
+            val result = RingPairing.factoryReset(context, scope)
+            resetPending = false
+            resetNote = result.line
+            if (!result.bad) {
+                // The ring no longer answers to the stored key; the reveal card and
+                // gate are meaningless afterwards.
+                revealedKey = null
+                keyShown = false
+                resetStep = 0
+                pairNote = null
+            }
+        }
+    }
+
+    // Pairing needs only the BLE grants (a seconds-long session, no ongoing
+    // notification) and — unlike the sync button — never starts a sync afterwards.
+    val pairPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ ->
+        val install = pendingInstallKey
+        val wasPair = pendingPair
+        val wasReset = pendingReset
+        pendingInstallKey = null
+        pendingPair = false
+        pendingReset = false
+        if (!BlePermissions.granted(context)) {
+            pairNote = "needs Bluetooth permission — grant it to pair or reset the ring"
+        } else if (wasReset) {
+            runFactoryReset()
+        } else if (wasPair) {
+            startPairing(install)
+        }
+    }
+
+    fun requestPairing(existingKeyHex: String? = null) {
+        val missing = BlePermissions.missing(context)
+        if (missing.isNotEmpty()) {
+            pendingInstallKey = existingKeyHex
+            pendingPair = true
+            pairPermissionLauncher.launch(missing.toTypedArray())
+            return
+        }
+        startPairing(existingKeyHex)
+    }
+
+    // Save-key-file export: the key leaving the phone is a deliberate, warned user
+    // gesture (the system file picker), never an automatic event.
+    val saveKeyLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        val reveal = revealedKey
+        if (uri == null) {
+            savedKeyNote = "save cancelled — copy the key instead if you need it now"
+            return@rememberLauncherForActivityResult
+        }
+        if (reveal == null) return@rememberLauncherForActivityResult
+        val wrote = runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { it.write(reveal.keyHex.toByteArray()) } != null
+        }.getOrDefault(false)
+        savedKeyNote = if (wrote) "key file written — keep it somewhere safe"
+        else "couldn't write the file — use copy instead"
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -247,6 +355,63 @@ fun SyncScreen(ring: RingSync, onBack: () -> Unit, onSynced: () -> Unit) {
                 color = if (key.isEmpty() || isValidRingKey(key)) colors.muted else colors.bad,
             )
 
+            Rule("pair a ring")
+            Text(
+                "No desktop needed. Pairing installs a fresh key on a factory-reset ring " +
+                    "and shows it once — save it before dismissing. A ring that already " +
+                    "holds a key refuses pairing until it is factory-reset.",
+                fontFamily = Obs.prose,
+                fontSize = 12.sp,
+                color = colors.muted,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ActionRowInline(if (pairPending) "pairing…" else "Pair a new ring") {
+                    if (!pairPending) requestPairing()
+                }
+                if (isValidRingKey(key)) {
+                    ActionRowInline(if (pairPending) "working…" else "Install this pasted key") {
+                        if (!pairPending) requestPairing(existingKeyHex = key)
+                    }
+                }
+            }
+            pairNote?.let {
+                Text(it, fontFamily = Obs.ui, fontSize = 11.sp, color = colors.ink2)
+            }
+            revealedKey?.let { reveal ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(colors.bad.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(reveal.headline, fontFamily = Obs.ui, fontSize = 13.sp, color = colors.ink)
+                    Text(
+                        KeyDisplay(reveal.keyHex, revealed = keyShown).text,
+                        modifier = Modifier.fillMaxWidth(),
+                        fontFamily = Obs.ui,
+                        fontSize = 14.sp,
+                        color = colors.ink,
+                    )
+                    Text(reveal.warning, fontFamily = Obs.prose, fontSize = 12.sp, color = colors.bad)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ActionRowInline(if (keyShown) "hide key" else "reveal") { keyShown = !keyShown }
+                        ActionRowInline("copy") { RingPairing.copyToClipboard(context, reveal.keyHex) }
+                        ActionRowInline("save key file…") {
+                            saveKeyLauncher.launch(ringKeyFileName(reveal.serial))
+                        }
+                        ActionRowInline("done") {
+                            revealedKey = null
+                            keyShown = false
+                            savedKeyNote = null
+                        }
+                    }
+                    savedKeyNote?.let {
+                        Text(it, fontFamily = Obs.ui, fontSize = 11.sp, color = colors.ink2)
+                    }
+                }
+            }
+
             ActionRow(if (ring.busy) "Syncing…" else "Connect & Sync") {
                 if (ring.busy) return@ActionRow
                 // Ask for any missing Bluetooth grants and — on API 33+ — notification
@@ -329,6 +494,61 @@ fun SyncScreen(ring: RingSync, onBack: () -> Unit, onSynced: () -> Unit) {
                 color = colors.muted,
             )
 
+            // Factory-reset the RING (redesign 47): two sequential warning screens, no
+            // shortcut. Step 1 says what dies; step 2 is the notice of what follows and
+            // names the exact serial the core will refuse to wipe any other ring for.
+            ActionRow(if (resetPending) "Resetting the ring…" else "Factory-reset the ring") {
+                if (!resetPending && resetStep == 0) {
+                    resetNote = null
+                    if (RingPairing.storedSerial(context) == null) {
+                        resetNote = "this app never paired a ring, so it holds no serial to guard " +
+                            "the wipe — pair a ring on this screen first, or reset from the desktop tooling"
+                    } else {
+                        resetStep = 1
+                    }
+                }
+            }
+            Text(
+                "Wipes the ring itself back to factory state — its key, its bond, and " +
+                    "anything it hasn't synced yet. Use it to hand the ring on or start over.",
+                fontFamily = Obs.prose,
+                fontSize = 12.sp,
+                color = colors.muted,
+            )
+            if (resetStep == 1) {
+                WarningCard(
+                    body = RingPairing.resetWarningBody,
+                    confirm = "Continue",
+                    onConfirm = { resetStep = 2 },
+                    onCancel = { resetStep = 0; resetNote = null },
+                )
+            } else if (resetStep == 2) {
+                val serial = RingPairing.storedSerial(context)
+                WarningCard(
+                    body = RingPairing.resetNoticeBody(serial),
+                    confirm = RingPairing.resetConfirmLabel(serial),
+                    onConfirm = {
+                        val missing = BlePermissions.missing(context)
+                        if (missing.isNotEmpty()) {
+                            pendingReset = true
+                            pairPermissionLauncher.launch(missing.toTypedArray())
+                        } else {
+                            runFactoryReset()
+                        }
+                    },
+                    onCancel = { resetStep = 0; resetNote = null },
+                )
+                Text(
+                    "second warning — confirming now sends the wipe to the ring",
+                    fontFamily = Obs.ui,
+                    fontSize = 11.sp,
+                    color = colors.bad,
+                )
+            }
+            resetNote?.let {
+                Text(it, fontFamily = Obs.ui, fontSize = 11.sp, color = colors.ink2)
+            }
+
             Rule("diagnostics")
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Segmented(
@@ -403,6 +623,38 @@ private fun FeatureRow(
                 else -> colors.ink2
             },
         )
+    }
+}
+
+/**
+ * One warned confirmation card (factory-reset gate screens 1 and 2): the full body is
+ * the warning, so the buttons stay small and the copy carries the weight.
+ */
+@Composable
+private fun WarningCard(body: String, confirm: String, onConfirm: () -> Unit, onCancel: () -> Unit) {
+    val colors = Obs.colors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.bad.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
+            .border(1.dp, colors.bad.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(body, fontFamily = Obs.prose, fontSize = 13.sp, color = colors.ink)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ActionRowInline("Cancel") { onCancel() }
+            Text(
+                confirm,
+                modifier = Modifier
+                    .clickable(onClick = onConfirm)
+                    .background(colors.bad.copy(alpha = 0.15f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                fontFamily = Obs.ui,
+                fontSize = 12.sp,
+                color = colors.bad,
+            )
+        }
     }
 }
 
