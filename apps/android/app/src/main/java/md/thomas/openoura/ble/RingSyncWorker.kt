@@ -37,10 +37,19 @@ class RingSyncWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
     override suspend fun doWork(): Result = coroutineScope {
         val source = inputData.getString(KEY_SOURCE) ?: SOURCE_SCHEDULED
-        // Promote to a foreground service up front so the ongoing notification shows for the
-        // whole run and the drain is not killed when the app leaves the foreground.
-        runCatching { setForeground(getForegroundInfo()) }
-            .onFailure { log("sync", "setForeground failed ($it) — continuing without it") }
+        // Gate: never escalate to the connectedDevice foreground service without the BLE
+        // grants. On API 34+ starting that type unheld throws SecurityException and kills the
+        // process (observed after `pm clear`, before any permission flow). Without the grants
+        // the run stays a plain background worker; the engine refuses the scan and reports the
+        // honest status instead of crashing. The runCatching below is the belt-and-braces backstop.
+        if (BlePermissions.syncFgsAllowed(applicationContext)) {
+            // Promote to a foreground service up front so the ongoing notification shows for the
+            // whole run and the drain is not killed when the app leaves the foreground.
+            runCatching { setForeground(getForegroundInfo()) }
+                .onFailure { log("sync", "setForeground failed ($it) — continuing without it") }
+        } else {
+            log("sync", "BLE grants missing — skipping foreground escalation (SecurityException risk on API 34+)")
+        }
 
         // The engine's onStatus fires synchronously — sometimes from a tokio callback thread
         // — so it can't call the suspending setProgress directly. Funnel status lines through
