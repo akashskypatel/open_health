@@ -436,17 +436,29 @@ fun formatDurationHm(minutes: Double?): String? {
 fun formatPin(v: Double): String =
     if (v == v.toLong().toDouble()) v.toLong().toString() else "%.1f".format(v)
 
-/** The "Why the gaps?" sentence. Pure so the report can unit-test the copy. */
-fun gapExplanationText(gaps: List<SignalGap>): String {
+/**
+ * The "Why the gaps?" sentence. Pure so the report can unit-test the copy. `coverage`
+ * (ticket 42) is the pre-formatted "sampled X – Y" line; when present the copy leads with it
+ * and reads the gaps as interior to that window. The count/total/longest mechanism and the
+ * honesty voice are unchanged.
+ */
+fun gapExplanationText(gaps: List<SignalGap>, coverage: String? = null): String {
     val real = gaps.filter { it.endMinute > it.startMinute }
-    if (real.isEmpty()) return "No gaps — the ring recorded samples across this whole window."
-    val total = real.sumOf { it.endMinute - it.startMinute }
-    val longest = real.maxOf { it.endMinute - it.startMinute }
+    if (real.isEmpty()) {
+        return if (coverage != null) "Signals sampled $coverage; no gaps — the ring recorded samples across that whole window."
+        else "No gaps — the ring recorded samples across this whole window."
+    }
+    val total = formatDurationHm(real.sumOf { it.endMinute - it.startMinute })
+    val longest = formatDurationHm(real.maxOf { it.endMinute - it.startMinute })
     val n = real.size
-    return "$n gap${if (n == 1) "" else "s"} cover ${formatDurationHm(total)} of this night " +
-        "(longest ${formatDurationHm(longest)}): the ring was charging, off the finger, or out " +
-        "of range, so those stretches have no samples. Charts break the line there instead of " +
-        "inventing values."
+    val plural = if (n == 1) "" else "s"
+    val body = if (coverage != null) {
+        "Signals sampled $coverage. $n gap$plural inside that window cover $total (longest $longest): "
+    } else {
+        "$n gap$plural cover $total of this night (longest $longest): "
+    }
+    return body + "the ring was charging, off the finger, or out of range, so those stretches have " +
+        "no samples. Charts break the line there instead of inventing values."
 }
 
 /**
