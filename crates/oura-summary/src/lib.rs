@@ -1623,6 +1623,25 @@ fn normalize_bed_periods(
                 merged.push(period);
                 continue;
             };
+            // Redesign ticket 44: a firmware that re-analyses an ongoing sleep
+            // re-ANNOUNCES its bedtime (fw 2.13.3 emitted 21:56-07:09 and a mid-night
+            // provisional 21:57-01:21 for the same sleep). Two records of ONE sleep must
+            // not become two half-nights: the fragment starves the real window of its
+            // sensor streams, so the hypnogram starts at the fragment's end (01:21) and
+            // the first hours of sleep vanish. Wall-clock starts within 10 minutes are
+            // the same bedtime — keep the wider window.
+            let same_bedtime = (unix_s_at(period.start_ds, period.captured_unix)
+                - unix_s_at(previous.start_ds, previous.captured_unix))
+                .abs()
+                <= 600.0;
+            if same_bedtime {
+                previous.end_ds = previous.end_ds.max(period.end_ds);
+                previous.raw_start_ds = previous.raw_start_ds.min(period.raw_start_ds);
+                previous.raw_end_ds = previous.raw_end_ds.max(period.raw_end_ds);
+                previous.captured_unix = previous.captured_unix.max(period.captured_unix);
+                previous.staged |= period.staged;
+                continue;
+            }
             let raw_gap_ds = period.start_ds - previous.end_ds;
             let wall_gap_s = unix_s_at(period.start_ds, period.captured_unix)
                 - unix_s_at(previous.end_ds, previous.captured_unix);
@@ -3742,6 +3761,24 @@ mod tests {
         ];
         let got = normalize_bed_periods(periods, &[], &[], &[], |ds, _| ds as f64 / 10.0);
         assert_eq!(got, vec![bed(0, 7 * 3600 * 10)]);
+    }
+
+    #[test]
+    fn a_mid_night_reannouncement_of_the_same_bedtime_folds_into_one_window() {
+        // Ticket 44 (real export, fw 2.13.3): the ring announced the night twice -
+        // a provisional window written mid-sleep and the final one. Wall-clock starts
+        // 1 minute apart: one sleep, not two; keep the wider window.
+        let provisional = bed(0, 3 * 3600 * 10);
+        let final_bed = bed(60 * 10, 9 * 3600 * 10);
+        let got = normalize_bed_periods(
+            vec![final_bed, provisional],
+            &[],
+            &[],
+            &[],
+            |ds, _| ds as f64 / 10.0,
+        );
+        assert_eq!(got.len(), 1, "the re-announcement folds into the night");
+        assert_eq!(got[0].end_ds, 9 * 3600 * 10);
     }
 
     #[test]
