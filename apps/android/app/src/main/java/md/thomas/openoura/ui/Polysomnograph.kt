@@ -92,6 +92,17 @@ fun Polysomnograph(night: NightRow, modifier: Modifier = Modifier) {
     // series_t lanes + the hypnogram's unclassified epochs), merged onto one axis.
     // Ticket 38 overlays the alert at the plot's top-right; hidden when the night is clean.
     val gaps = remember(night) { overnightGaps(night, win) }
+    // Ticket 42: the popup gains a coverage line — when the ring actually sampled signals —
+    // so the interior-only gap numbers read as bounded by that window. Null without series_t.
+    val coverageLabel = remember(night) {
+        val cov = signalCoverageWindow(night)
+        val anchor = night.startUnix?.let { it / 60.0 }
+        if (cov != null && anchor != null) {
+            "${unixMinuteClockLabel(cov.first, anchor, win)} – ${unixMinuteClockLabel(cov.second, anchor, win)}"
+        } else {
+            null
+        }
+    }
 
     Box(
         modifier
@@ -163,7 +174,7 @@ fun Polysomnograph(night: NightRow, modifier: Modifier = Modifier) {
         // Ticket 38: the gap alert overlays the plot's top-right corner — drawn ON TOP of
         // the lanes so the plot never reflows when gaps exist. Tap opens a floating popup.
         if (gaps.isNotEmpty()) {
-            GapAlertOverlay(gaps)
+            GapAlertOverlay(gaps, coverageLabel)
         }
     }
 }
@@ -173,10 +184,11 @@ fun Polysomnograph(night: NightRow, modifier: Modifier = Modifier) {
  * corner (drawn on top of the lanes, so the plot never reflows when gaps exist), tinted
  * coach gold. Tapping it opens a floating popup card with the existing [gapExplanationText];
  * tap outside or Close to dismiss. The caller gates on gaps being non-empty, so this never
- * renders on a clean night.
+ * renders on a clean night. `coverage` (ticket 42) is the pre-formatted "sampled X – Y" line,
+ * null when there's no series_t.
  */
 @Composable
-private fun BoxScope.GapAlertOverlay(gaps: List<SignalGap>) {
+private fun BoxScope.GapAlertOverlay(gaps: List<SignalGap>, coverage: String? = null) {
     val colors = Obs.colors
     var open by remember { mutableStateOf(false) }
     Box(
@@ -200,7 +212,7 @@ private fun BoxScope.GapAlertOverlay(gaps: List<SignalGap>) {
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(gapExplanationText(gaps), fontFamily = Obs.prose, fontSize = 12.sp, color = colors.ink2)
+                Text(gapExplanationText(gaps, coverage), fontFamily = Obs.prose, fontSize = 12.sp, color = colors.ink2)
                 Text(
                     "Close",
                     modifier = Modifier.clickable { open = false }.padding(vertical = 6.dp),
@@ -225,6 +237,10 @@ private const val TIMED_BUCKETS = 240
  * up as an interval wider than the bucket. Consecutive points further apart than
  * [gapFactor] × bucketSeconds are a gap; the window spans the two samples. Pure.
  *
+ * Interior-only (ticket 42): a lane's gaps are holes BETWEEN its first and last real sample.
+ * Head/tail stretches (before the first / after the last sample) hold no samples, so they are
+ * coverage, not gaps — the windows are clamped to the lane's sample range.
+ *
  * The SignalGap coordinates here are epoch-minutes (unix/60), not minutes-from-midnight:
  * the affordance only reads durations and counts, and unix differences never wrap across
  * midnight the way clock minutes do.
@@ -232,11 +248,20 @@ private const val TIMED_BUCKETS = 240
 internal fun timedLaneGaps(points: List<List<Double>>, bucketSeconds: Double, gapFactor: Double = 1.5): List<SignalGap> {
     if (points.size < 2 || bucketSeconds <= 0.0) return emptyList()
     val threshold = bucketSeconds * gapFactor
+    // Interior-only clamp: windows already span consecutive samples, so for the time-ordered
+    // series_t the core emits this is a no-op; it makes the invariant explicit and guards
+    // partial/unsorted input so a head/tail stretch can never count as a gap.
+    val lo = points.firstOrNull()?.firstOrNull()?.let { it / 60.0 } ?: return emptyList()
+    val hi = points.lastOrNull()?.firstOrNull()?.let { it / 60.0 } ?: return emptyList()
     val out = ArrayList<SignalGap>()
     for (i in 1 until points.size) {
         val prev = points[i - 1].firstOrNull() ?: continue
         val cur = points[i].firstOrNull() ?: continue
-        if (cur - prev > threshold) out.add(SignalGap(prev / 60.0, cur / 60.0))
+        if (cur - prev > threshold) {
+            val s = max(prev / 60.0, lo)
+            val e = min(cur / 60.0, hi)
+            if (e > s) out.add(SignalGap(s, e))
+        }
     }
     return out
 }
@@ -248,20 +273,31 @@ internal fun timedLaneGaps(points: List<List<Double>>, bucketSeconds: Double, ga
  * night's start on the lanes' unix-minute axis (start_unix/60) — ticket 34 follow-up 3
  * puts the hypnogram on the same axis the time-true lanes use so the merge is meaningful.
  * The stage origin is approximated by start_unix, so a ±1 min rounding nicety is fine.
- * Pure.
+ *
+ * Interior-only (ticket 42): only runs STRICTLY BETWEEN classified epochs count as gaps. A
+ * leading run (before the first classified epoch) or a trailing run (after the last) is
+ * coverage — the ring hadn't started or had stopped staging — not a hole inside the recorded
+ * window. Pure.
  */
 internal fun hypnogramGaps(stages: List<Int>, startUnixMinute: Double): List<SignalGap> {
+    val firstClassified = stages.indexOfFirst { it in 1..4 }
+    if (firstClassified < 0) return emptyList() // nothing classified at all
     val out = ArrayList<SignalGap>()
     var runStart = -1
     for (i in stages.indices) {
         val unclassified = stages[i] !in 1..4
         if (unclassified && runStart < 0) runStart = i
         if (!unclassified && runStart >= 0) {
-            out.add(SignalGap(startUnixMinute + runStart * 0.5, startUnixMinute + i * 0.5))
+            // The run ended on a classified epoch at i; it is interior iff a classified epoch
+            // precedes it (runStart > firstClassified), so it sits between two classified runs.
+            if (runStart > firstClassified) {
+                out.add(SignalGap(startUnixMinute + runStart * 0.5, startUnixMinute + i * 0.5))
+            }
             runStart = -1
         }
     }
-    if (runStart >= 0) out.add(SignalGap(startUnixMinute + runStart * 0.5, startUnixMinute + stages.size * 0.5))
+    // A trailing run (runStart >= 0 at the end) has no classified epoch after it, so it is
+    // coverage and is never emitted.
     return out
 }
 
@@ -300,6 +336,29 @@ internal fun overnightGaps(night: NightRow, win: NightWindow): List<SignalGap> {
         out
     }
     return mergeGapWindows(bounded)
+}
+
+/**
+ * The overnight section's signal coverage window, in unix minutes: from the earliest first
+ * sample to the latest last sample across the time-true lanes. This is when the ring actually
+ * recorded signals — the window the interior gaps live inside (ticket 42), so the popup can
+ * say "sampled X – Y" and keep its gap numbers bounded by that window. Null when there's no
+ * `series_t` (older core) or no samples, so the caller skips the coverage line. Pure.
+ */
+internal fun signalCoverageWindow(night: NightRow): Pair<Double, Double>? {
+    val t = night.seriesT ?: return null
+    var lo: Double? = null
+    var hi: Double? = null
+    for (lane in listOf(t.hr, t.hrv, t.spo2, t.temp, t.motion)) {
+        val times = lane.mapNotNull { it.firstOrNull() }
+        if (times.isEmpty()) continue
+        val f = times.min() / 60.0
+        val l = times.max() / 60.0
+        if (lo == null || f < lo) lo = f
+        if (hi == null || l > hi) hi = l
+    }
+    if (lo == null || hi == null) return null
+    return lo to hi
 }
 
 /**
@@ -660,6 +719,17 @@ internal fun nightWindow(n: NightRow): NightWindow {
 internal fun clockAt(win: NightWindow, f: Double): String {
     val t = (win.a + (win.span * f).roundToInt()) % 1440
     return "%02d:%02d".format(t / 60, t % 60)
+}
+
+/**
+ * The night window's 12-hour clock label for a unix-minute timestamp (ticket 42's coverage
+ * line). The anchor (`start_unix/60`) maps the night's start onto the unix-minute axis, so a
+ * sample's clock minute is `win.a + (unixMinute - anchor)`; [formatClock12] handles the wrap.
+ * Pure.
+ */
+internal fun unixMinuteClockLabel(unixMinute: Double, anchorUnixMinute: Double, win: NightWindow): String {
+    val minuteOfDay = (win.a + (unixMinute - anchorUnixMinute)).roundToInt()
+    return formatClock12(minuteOfDay)
 }
 
 internal fun hourTicks(win: NightWindow): List<Int> {

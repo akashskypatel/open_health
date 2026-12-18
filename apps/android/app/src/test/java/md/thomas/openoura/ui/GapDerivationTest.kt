@@ -40,7 +40,7 @@ class GapDerivationTest {
         assertTrue(timedLaneGaps(listOf(listOf(0.0, 60.0)), 120.0).isEmpty())
     }
 
-    // ── hypnogramGaps ───────────────────────────────────────────────────────
+    // ── hypnogramGaps (interior-only, ticket 42) ────────────────────────────
 
     @Test
     fun `fully classified hypnogram has no gaps`() {
@@ -48,8 +48,9 @@ class GapDerivationTest {
     }
 
     @Test
-    fun `an unclassified run is one gap of its epoch length`() {
-        // Epochs are 30s = 0.5 min; epochs 2..3 unclassified → [1.0, 2.0] min.
+    fun `an interior unclassified run is one gap of its epoch length`() {
+        // Epochs are 30s = 0.5 min; epochs 2..3 unclassified, strictly between classified
+        // epochs → [1.0, 2.0] min.
         val gaps = hypnogramGaps(listOf(1, 2, 0, 0, 3), 0.0)
         assertEquals(1, gaps.size)
         assertEquals(1.0, gaps[0].startMinute, 1e-6)
@@ -57,16 +58,26 @@ class GapDerivationTest {
     }
 
     @Test
-    fun `multiple unclassified runs yield multiple gaps`() {
-        assertEquals(3, hypnogramGaps(listOf(0, 1, 0, 2, 0, 0), 0.0).size)
+    fun `a leading unclassified run is coverage, not a gap`() {
+        // Epochs 0..1 unclassified BEFORE the first classified epoch → coverage, no gaps.
+        assertTrue(hypnogramGaps(listOf(0, 0, 1, 2), 0.0).isEmpty())
     }
 
     @Test
-    fun `a trailing unclassified run is closed at the end`() {
-        val gaps = hypnogramGaps(listOf(1, 0), 10.0)
-        assertEquals(1, gaps.size)
-        assertEquals(10.5, gaps[0].startMinute, 1e-6)
-        assertEquals(11.0, gaps[0].endMinute, 1e-6)
+    fun `a trailing unclassified run is coverage, not a gap`() {
+        // Epoch 1 unclassified AFTER the last classified epoch → coverage, no gaps.
+        assertTrue(hypnogramGaps(listOf(1, 0), 10.0).isEmpty())
+    }
+
+    @Test
+    fun `multiple interior unclassified runs yield multiple gaps`() {
+        // Two unclassified runs strictly between classified epochs → two gaps.
+        val gaps = hypnogramGaps(listOf(1, 0, 2, 0, 3), 0.0)
+        assertEquals(2, gaps.size)
+        assertEquals(0.5, gaps[0].startMinute, 1e-6)
+        assertEquals(1.0, gaps[0].endMinute, 1e-6)
+        assertEquals(1.5, gaps[1].startMinute, 1e-6)
+        assertEquals(2.0, gaps[1].endMinute, 1e-6)
     }
 
     // ── overnightGaps ───────────────────────────────────────────────────────
@@ -236,5 +247,60 @@ class GapDerivationTest {
         assertEquals(2, gaps.size)
         val runs = timedLaneRuns(points, gaps, 0.0, 480.0)
         assertEquals(gaps.size + 1, runs.size) // one more run than gaps
+    }
+
+    // ── ticket 42: coverage window + bounded copy ───────────────────────────
+
+    @Test
+    fun `signalCoverageWindow spans the earliest first to latest last sample`() {
+        val night = NightRow(
+            seriesT = NightTimedSeries(
+                hr = listOf(listOf(600.0, 60.0), listOf(1200.0, 61.0)),      // unix-min [10, 20]
+                motion = listOf(listOf(300.0, 1.0), listOf(1800.0, 2.0)),    // unix-min [5, 30]
+            ),
+        )
+        val cov = signalCoverageWindow(night)
+        assertEquals(5.0, cov!!.first, 1e-6)  // earliest first sample (motion @ unix-min 5)
+        assertEquals(30.0, cov!!.second, 1e-6) // latest last sample (motion @ unix-min 30)
+    }
+
+    @Test
+    fun `signalCoverageWindow is null without series_t`() {
+        assertTrue(signalCoverageWindow(NightRow()) == null)
+    }
+
+    @Test
+    fun `the gap total is bounded by the coverage window`() {
+        // Interior gaps live inside the sampling window, so their merged total can never
+        // exceed the coverage span — the honesty the coverage line promises.
+        val night = NightRow(
+            startUnix = 0L,
+            endUnix = 480 * 60L, // an 8h night
+            fullStages = listOf(1, 2, 3, 4), // clean hypnogram → no staging gaps
+            seriesT = NightTimedSeries(
+                hr = listOf(
+                    listOf(0.0, 60.0), listOf(120.0, 61.0), listOf(240.0, 62.0), // dense
+                    listOf(1200.0, 63.0), listOf(1320.0, 64.0),                  // gap [4, 20]
+                    listOf(2400.0, 65.0), listOf(2520.0, 66.0),                  // gap [22, 40]
+                ),
+            ),
+        )
+        val win = NightWindow(0, 480, 480)
+        val gaps = overnightGaps(night, win)
+        val cov = signalCoverageWindow(night)
+        assertTrue(cov != null)
+        val totalMin = gaps.sumOf { it.endMinute - it.startMinute }
+        assertTrue(
+            "gap total $totalMin exceeds coverage span ${cov!!.second - cov!!.first}",
+            totalMin <= cov!!.second - cov!!.first + 1e-6,
+        )
+    }
+
+    @Test
+    fun `unixMinuteClockLabel maps a unix minute onto the night clock`() {
+        // Night starts 22:00 (win.a = 1320), anchor at unix-min 1000; a sample at unix-min
+        // 1032 is 32 min into the night → 22:32 → "10:32 PM".
+        val win = NightWindow(1320, 1800, 480)
+        assertEquals("10:32 PM", unixMinuteClockLabel(1032.0, 1000.0, win))
     }
 }
