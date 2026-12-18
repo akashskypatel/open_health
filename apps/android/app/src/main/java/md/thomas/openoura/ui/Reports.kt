@@ -139,13 +139,10 @@ fun DayReportScreen(
                     colorFilter = ColorFilter.tint(colors.ink),
                 )
             }
-            // Ticket 32/36: the shared PageTitle style, inline until the orchestrator
-            // lands ObsText.pageTitle in Theme.kt — Obs.serif 22sp Medium ink, centered.
+            // Ticket 36: shared page-title style (serif 22 Medium, Proper Case, centered).
             Text(
                 if (startOnSleep) "Sleep" else "Activity",
-                fontFamily = Obs.serif,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Medium,
+                style = ObsText.pageTitle,
                 color = colors.ink,
             )
             Box(
