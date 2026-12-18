@@ -35,6 +35,22 @@ class DayTabsTest {
     }
 
     @Test
+    fun `header labels are Today and Yesterday beside the newest day, else weekday date`() {
+        val days = listOf("2026-12-16", "2026-12-15", "2026-12-14")
+        assertEquals("Today", dayHeaderLabel("2026-12-16", days))
+        assertEquals("Yesterday", dayHeaderLabel("2026-12-15", days))
+        assertEquals("Mon, Dec 14", dayHeaderLabel("2026-12-14", days))
+        assertEquals("2026-01-01", dayHeaderLabel("2026-01-01", emptyList()))
+    }
+
+    @Test
+    fun `weekday short dates format EEE MMM d and pass junk through`() {
+        assertEquals("Tue, Dec 15", weekdayShortDate("2026-12-15"))
+        assertEquals("Wed, Dec 16", weekdayShortDate("2026-12-16"))
+        assertEquals("not-a-date", weekdayShortDate("not-a-date"))
+    }
+
+    @Test
     fun `short dates parse ymd and pass junk through`() {
         assertEquals("Dec 16", shortDate("2026-12-16"))
         assertEquals("Jan 1", shortDate("2026-01-01"))
