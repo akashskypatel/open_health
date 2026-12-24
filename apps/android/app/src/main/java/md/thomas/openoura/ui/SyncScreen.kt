@@ -113,10 +113,16 @@ fun SyncScreen(ring: RingSync, onBack: () -> Unit, onSynced: () -> Unit) {
             exportNote = "can't export while a sync is running — wait for it to finish"
             return@rememberLauncherForActivityResult
         }
-        exportNote = "exporting…"
+        val cloud = cloudProviderName(uri.authority)
+        exportNote = if (cloud == null) "exporting…" else "exporting to $cloud…"
         scope.launch {
             exportNote = when (val result = DatabaseExport.exportTo(context, uri)) {
-                is DatabaseExport.Result.Exported -> "exported ${formatBytes(result.bytes)}"
+                is DatabaseExport.Result.Exported ->
+                    if (cloud == null) "exported ${formatBytes(result.bytes)}"
+                    else "exported ${formatBytes(result.bytes)} to $cloud — $cloud may show the " +
+                        "file with 0 bytes until its own upload finishes. The upload runs in " +
+                        "the background. Pick Downloads (or another on-device folder) for an " +
+                        "instant file."
                 is DatabaseExport.Result.Failed -> "export failed: ${result.message}"
             }
         }
@@ -760,6 +766,22 @@ internal fun diagnosticsFileName(
         "yyyyMMdd-HHmmss", java.util.Locale.US,
     ),
 ): String = "openoura-diagnostics-${format.format(date)}.txt"
+
+/**
+ * Names the cloud-backed document providers this app knows from the picked file's SAF
+ * authority, lower-cased. The Export database copy adds an upload warning for these
+ * only: an unknown provider gets no claim in either direction. A cloud location is
+ * not a failure — the app's write completes; the provider uploads afterwards.
+ */
+internal fun cloudProviderName(authority: String?): String? {
+    val a = authority?.lowercase() ?: return null
+    return when {
+        a.contains("docs.storage") -> "Google Drive"
+        a.contains("skydrive") -> "OneDrive"
+        a.contains("dropbox") -> "Dropbox"
+        else -> null
+    }
+}
 
 /** Human-readable size for the export status line. */
 private fun formatBytes(bytes: Long): String = when {
