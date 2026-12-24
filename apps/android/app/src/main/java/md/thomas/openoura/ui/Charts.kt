@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,6 +18,15 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,10 +50,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import md.thomas.openoura.R
+import md.thomas.openoura.data.ScoreContributors
 import md.thomas.openoura.data.SleepTimes
+import md.thomas.openoura.data.ScoreTrendDay
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -169,6 +182,120 @@ fun Sparkline(
                 color = accent.copy(alpha = if (isLatest) 0.90f else 0.52f),
                 radius = if (isLatest) 2.2f else 1.7f,
                 center = point,
+            )
+        }
+    }
+}
+
+/**
+ * Home-screen sleep-score trend (redesign ticket 53). One dot per wake-morning over the
+ * window [days] carries; the y-domain is FIXED 0–100 so the shape cannot lie by
+ * autoscaling. A morning without a score is drawn as a hole — segments break there and
+ * nothing connects across it. Dots take the existing quality-band colours (Contributors.
+ * qualityLabel); a thin hairline marks each Monday, and the first/last dates are printed
+ * under the chart so the history shown is explicit, never implied. Tapping a scored dot
+ * opens that morning's sleep report; gap days consume the tap as a no-op rather than
+ * navigating somewhere misleading. Renders nothing below two drawn slots.
+ */
+@Composable
+fun SleepScoreTrendCard(
+    days: List<ScoreTrendDay>,
+    onOpenDay: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (days.size < 2) return
+    val colors = Obs.colors
+    val density = LocalDensity.current
+    val scoredCount = days.count { it.score != null }
+    // The score's own band colours, so the trend reads in the same grammar as the hero
+    // score and the contributors rows (no new palette decisions).
+    fun band(score: Int) = when {
+        score >= ScoreContributors.GOOD_SCORE -> colors.good
+        score >= 50 -> colors.moderate
+        else -> colors.bad
+    }
+    val YMD = DateTimeFormatter.ofPattern("yyyy-MM-dd")
+    val MON = DateTimeFormatter.ofPattern("MMM d")
+    val firstDate = runCatching { LocalDate.parse(days.first().date, YMD) }.getOrNull()
+    val lastDate = runCatching { LocalDate.parse(days.last().date, YMD) }.getOrNull()
+    Column(
+        modifier.fillMaxWidth().obsCard(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Rule("Sleep score · last ${days.size} nights")
+        BoxWithConstraints(Modifier.fillMaxWidth().height(72.dp)) {
+            val wPx = with(density) { maxWidth.toPx() }
+            val hPx = with(density) { 72.dp.toPx() }
+            val slot = wPx / days.size
+            fun cx(i: Int) = slot * (i + 0.5f)
+            // Fixed domain: 0 at the bottom, 100 at the top, 3px inset for the dot radius.
+            val inset = 3.5f
+            fun cy(score: Int) = inset + (hPx - inset * 2) * (1f - score / 100f)
+            Canvas(Modifier.fillMaxSize()) {
+                // Weekly hairlines at each Monday's slot boundary (never at the left edge).
+                days.forEachIndexed { i, d ->
+                    val day = runCatching { LocalDate.parse(d.date, YMD) }.getOrNull()
+                    if (i > 0 && day?.dayOfWeek == DayOfWeek.MONDAY) {
+                        drawLine(
+                            color = colors.rule.copy(alpha = 0.45f),
+                            start = Offset(slot * i, inset),
+                            end = Offset(slot * i, size.height - inset),
+                            strokeWidth = 0.7f,
+                        )
+                    }
+                }
+                // Line segments only between adjacent scored nights — a gap stays a gap.
+                for (i in 0 until days.size - 1) {
+                    val a = days[i].score
+                    val b = days[i + 1].score
+                    if (a == null || b == null) continue
+                    drawLine(
+                        color = band(b).copy(alpha = 0.55f),
+                        start = Offset(cx(i), cy(a)),
+                        end = Offset(cx(i + 1), cy(b)),
+                        strokeWidth = 1.5f,
+                        cap = StrokeCap.Round,
+                    )
+                }
+                days.forEachIndexed { i, d ->
+                    val s = d.score ?: return@forEachIndexed
+                    drawCircle(color = band(s).copy(alpha = 0.90f), radius = 2.6f, center = Offset(cx(i), cy(s)))
+                }
+            }
+            // Tap/score-read targets: one invisible column per slot, ≥40dp wide, matched
+            // to the drawn positions via layout (the canvas paints; the boxes receive).
+            val half = with(density) { 20.dp.roundToPx() }
+            days.forEachIndexed { i, d ->
+                val label = "${LocalDate.parse(d.date, YMD).format(MON)}: sleep score ${d.score?.toString() ?: "no score"}"
+                Box(
+                    Modifier
+                        .layout { measurable: Measurable, constraints: Constraints ->
+                            val placeable = measurable.measure(
+                                Constraints(minWidth = half * 2, minHeight = constraints.minHeight),
+                            )
+                            val x = (cx(i).roundToInt() - placeable.width / 2).coerceIn(0, (wPx - placeable.width).roundToInt())
+                            layout(placeable.width, placeable.height) { placeable.placeRelative(x, 0) }
+                        }
+                        .fillMaxHeight()
+                        .clickable(enabled = d.score != null) { onOpenDay(d.date) }
+                        .semantics {
+                            contentDescription = label
+                            onClick(label = "Open $label") { onOpenDay(d.date); true }
+                        },
+                ) {}
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                firstDate?.let { "Nights scored $scoredCount of ${days.size}" } ?: "",
+                fontFamily = Obs.ui, fontSize = 11.sp, color = colors.muted,
+            )
+            Text(
+                "${firstDate?.format(MON) ?: ""} – ${lastDate?.format(MON) ?: ""}",
+                fontFamily = Obs.ui, fontSize = 11.sp, color = colors.muted,
             )
         }
     }

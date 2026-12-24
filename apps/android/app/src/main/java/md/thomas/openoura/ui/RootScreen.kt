@@ -31,6 +31,7 @@ import md.thomas.openoura.R
 import md.thomas.openoura.data.IdealBedtime
 import md.thomas.openoura.data.SleepHealth
 import md.thomas.openoura.data.SleepRegularity
+import md.thomas.openoura.data.sleepScoreTrend
 import md.thomas.openoura.data.Summary
 import md.thomas.openoura.data.VitalKind
 import kotlin.math.roundToInt
@@ -131,6 +132,14 @@ fun RootScreen(
                     onSleep = { onOpenDay(today, true) },
                     onActivity = { onOpenDay(today, false) },
                 )
+            }
+        }
+
+        // Ticket 53: sleep-score trend, one dot per wake-morning. Reads only the summary
+        // cache's nightly scores — no per-night payload is touched to draw it.
+        sleepScoreTrend(s.nights).let { trend ->
+            item {
+                SleepScoreTrendCard(trend, onOpenDay = { onOpenDay(it, true) })
             }
         }
 
