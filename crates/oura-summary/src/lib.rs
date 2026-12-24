@@ -660,6 +660,11 @@ struct BedPeriod {
 }
 
 const MAX_BED_BREAK_DS: i64 = 60 * 60 * 10;
+/// How far a final `bedtime_period` may have moved the start away from a provisional
+/// announcement of the same night before they stop being one night. Ring 4 fw 2.13.3
+/// rewrote 22:23-06:56 into 01:08-06:56 after a 75-minute wake: the first 1.5 h of
+/// sleep vanished from the night and left a ghost fragment row.
+const MAX_REWRITTEN_BED_GAP_DS: i64 = 4 * 60 * 60 * 10;
 const MAX_SLEEP_SIGNAL_EXTENSION_DS: i64 = 3 * 60 * 60 * 10;
 const EPOCH_ALIGNMENT_SLACK_S: f64 = 5.0 * 60.0;
 const PULSE_BURST_GAP_DS: i64 = 2 * 60 * 10;
@@ -1647,12 +1652,26 @@ fn normalize_bed_periods(
                 - unix_s_at(previous.end_ds, previous.captured_unix);
             let same_epoch =
                 (wall_gap_s - raw_gap_ds as f64 / 10.0).abs() <= EPOCH_ALIGNMENT_SLACK_S;
-            if same_epoch
+            let same_break = same_epoch
                 && raw_gap_ds <= MAX_BED_BREAK_DS
                 && wall_gap_s <= MAX_BED_BREAK_DS as f64 / 10.0
                 && raw_gap_ds >= -MAX_SLEEP_SIGNAL_EXTENSION_DS
-                && wall_gap_s >= -(MAX_SLEEP_SIGNAL_EXTENSION_DS as f64 / 10.0)
-                && !awake_throughout(previous.end_ds, period.start_ds)
+                && wall_gap_s >= -(MAX_SLEEP_SIGNAL_EXTENSION_DS as f64 / 10.0);
+            // The rewrite case above: a later sync announced this night's bedtime
+            // LATER than a provisional announcement of the same sleep and ran past
+            // it. Rejoin them — the stretch in between renders as an honest no-data
+            // gap. Where the ring also reports a sleep state, it gets the deciding
+            // vote: a gap it calls wake from end to end is getting up, not a rewrite.
+            let rewritten = same_epoch
+                && raw_gap_ds > MAX_BED_BREAK_DS
+                && raw_gap_ds <= MAX_REWRITTEN_BED_GAP_DS
+                && wall_gap_s > MAX_BED_BREAK_DS as f64 / 10.0
+                && wall_gap_s <= MAX_REWRITTEN_BED_GAP_DS as f64 / 10.0
+                && period.captured_unix > previous.captured_unix
+                && period.end_ds > previous.end_ds;
+            if same_bedtime
+                || (same_break || rewritten)
+                    && !awake_throughout(previous.end_ds, period.start_ds)
             {
                 previous.end_ds = previous.end_ds.max(period.end_ds);
                 previous.raw_start_ds = previous.raw_start_ds.min(period.raw_start_ds);
@@ -3779,6 +3798,53 @@ mod tests {
         );
         assert_eq!(got.len(), 1, "the re-announcement folds into the night");
         assert_eq!(got[0].end_ds, 9 * 3600 * 10);
+    }
+
+    #[test]
+    fn a_rewritten_bedtime_start_folds_the_early_sleep_back_into_the_night() {
+        // Real export (Ring 4, fw 2.13.3), night of 2026-12-21: slept 22:23-23:49, got
+        // up ~75 min (motion + steps in the gap), slept on to 06:56. The 00:12 sync
+        // carried a provisional bedtime 22:23-23:49; the 06:56 sync carried the FINAL
+        // record, which REWROTE the night start to 01:08. Without folding, the first
+        // sleep hour vanishes from the night and the fragment floats as a ghost row.
+        // One night in bed → one window: [22:23 .. 06:56]; the wake stretch shows as
+        // its honest no-data gap (ticket 42), not as a missing part of the night.
+        let provisional = BedPeriod {
+            start_ds: (22 * 3600 + 23 * 60) * 10,
+            end_ds: (23 * 3600 + 49 * 60) * 10,
+            raw_start_ds: (22 * 3600 + 23 * 60) * 10,
+            raw_end_ds: (23 * 3600 + 49 * 60) * 10,
+            captured_unix: 1_797_927_166, // the 00:12 sync, written mid-night
+            staged: false,
+        };
+        let final_bed = BedPeriod {
+            start_ds: (25 * 3600 + 8 * 60) * 10, // 01:08 next day — the rewritten start
+            end_ds: (30 * 3600 + 56 * 60) * 10,
+            raw_start_ds: (25 * 3600 + 8 * 60) * 10,
+            raw_end_ds: (30 * 3600 + 56 * 60) * 10,
+            captured_unix: 1_797_951_397, // the 06:56 morning sync
+            staged: false,
+        };
+        // streams dense to 23:53, ~75 min silence (up and about), dense from 01:06 on
+        let mut support: Vec<(i64, i64)> = ((22 * 3600 + 27 * 60)..(23 * 3600 + 54 * 60))
+            .step_by(60)
+            .map(|s| (s * 10, 1))
+            .collect();
+        support.extend(
+            ((25 * 3600 + 6 * 60)..=(30 * 3600 + 56 * 60))
+                .step_by(60)
+                .map(|s| (s * 10, 1)),
+        );
+        let got = normalize_bed_periods(
+            vec![provisional, final_bed],
+            &support,
+            &[],
+            &[],
+            |ds, _| ds as f64 / 10.0,
+        );
+        assert_eq!(got.len(), 1, "one night, not a fragment + rewritten night");
+        assert_eq!(got[0].start_ds, (22 * 3600 + 23 * 60) * 10);
+        assert_eq!(got[0].end_ds, (30 * 3600 + 56 * 60) * 10);
     }
 
     #[test]
